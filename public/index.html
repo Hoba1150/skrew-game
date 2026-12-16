@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0a1942" />
+  <title>سكرو</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- 1. Home Screen -->
+  <section id="home-screen" class="screen">
+    <div class="home-bg-stars" aria-hidden="true"></div>
+    <div class="home-wrap">
+      <div class="home-topbar">
+        <div class="brand-chip">
+          <span class="crescent-dot">🌙</span>
+          <span>SKREW • سكرو</span>
+        </div>
+        <div class="row-btns">
+          <button id="btn-open-rules" class="btn btn-ghost btn-sm">📖 الكروت والقوانين (64)</button>
+          <button id="btn-home-mute" class="btn btn-ghost btn-icon" title="الصوت">🔊</button>
+          <button id="btn-install-pwa" class="btn btn-gold btn-sm hidden">📲 تثبيت التطبيق</button>
+        </div>
+      </div>
+
+      <div class="hero-banner">
+        <div class="hero-crescent-glow" aria-hidden="true"></div>
+        <div id="hero-fan" class="hero-fan" aria-hidden="true"></div>
+        <div class="hero-copy">
+          <div class="hero-badge">✦ النسخة الكلاسيكية + إصدار رمضان ✦</div>
+          <h1 class="hero-title">سكرو</h1>
+          <p class="hero-sub">5 جولات حاسمة — اختر مكان القعدة والعب أوفلاين أو أونلاين</p>
+          <div class="hero-highlights">
+            <span>🫖 قهوة بلدي / كافيه / غرفة</span>
+            <span>⏱️ 5ث حفظ / 20ث دور</span>
+            <span>⏸ بنك 120ث إيقاف</span>
+            <span>🎲 جولة تصويت ×2 / ×4</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="home-grid">
+        <!-- Offline Console -->
+        <div class="panel panel-navy">
+          <div class="panel-head">
+            <span class="panel-icon">🤖</span>
+            <div>
+              <h2>الطاولة الفردية (أوفلاين)</h2>
+              <p class="panel-desc">5 جولات — الأقل مجموعاً بعد الجولة الخامسة يفوز</p>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="off-name">اسمك على الطاولة</label>
+            <input id="off-name" type="text" value="أنت" maxlength="16" />
+          </div>
+
+          <div class="field">
+            <label>مكان القعدة (أجواء وأصوات حقيقية)</label>
+            <div class="venue-picker" id="off-venue-picker">
+              <button type="button" class="venue-btn active" data-venue="ahwa">🫖 قهوة بلدي مصري</button>
+              <button type="button" class="venue-btn" data-venue="cafe">☕ كافيه عصري</button>
+              <button type="button" class="venue-btn" data-venue="room">🛋️ غرفة صاحبي</button>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="off-bots">اللاعبون</label>
+              <select id="off-bots">
+                <option value="1">2 لاعبين</option>
+                <option value="2">3 لاعبين</option>
+                <option value="3" selected>4 لاعبين</option>
+                <option value="4">5 لاعبين</option>
+                <option value="5">6 لاعبين</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="off-diff">المستوى</label>
+              <select id="off-diff">
+                <option value="easy">سهل</option>
+                <option value="medium" selected>متوسط</option>
+                <option value="hard">صعب</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="toggle-row">
+            <span>تفعيل كروت رمضان (المدفع، الخشاف، المسحراتي)</span>
+            <input id="off-ramadan" type="checkbox" checked />
+          </label>
+          <button id="btn-start-offline" class="btn btn-gold btn-full btn-lg">اجلس على الترابيزة ▶</button>
+        </div>
+
+        <!-- Online VIP Lounge Console -->
+        <div class="panel panel-burgundy">
+          <div class="panel-head">
+            <span class="panel-icon">🌐</span>
+            <div>
+              <h2>صالة الأونلاين (مع أصحابك)</h2>
+              <p class="panel-desc">أنشئ غرفة أو ادخل بكود من أي مكان</p>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="on-name">اسمك في الغرفة</label>
+            <input id="on-name" type="text" value="بطل سكرو" maxlength="16" />
+          </div>
+
+          <button id="btn-create-room" class="btn btn-maroon btn-full btn-lg">إنشاء غرفة VIP جديدة ✨</button>
+
+          <div class="divider"><span>أو انضم لغرفة صديق</span></div>
+
+          <div class="field-row">
+            <div class="field" style="flex:1;">
+              <label for="join-code">كود الغرفة</label>
+              <input id="join-code" type="text" placeholder="SK742" maxlength="6" style="text-transform:uppercase; text-align:center; letter-spacing:3px; font-weight:800;" />
+            </div>
+            <div class="field" style="flex:1.4;">
+              <label for="on-server-url">رابط السيرفر (اختياري)</label>
+              <input id="on-server-url" type="text" placeholder="https://xxxx.lhr.life" style="direction:ltr; text-align:left;" />
+            </div>
+          </div>
+          <button id="btn-join-room" class="btn btn-ghost btn-full">دخول الغرفة 🚪</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Online Lobby Screen -->
+  <section id="lobby-screen" class="screen hidden">
+    <div class="panel panel-burgundy" style="width:100%; max-width:520px;">
+      <div class="panel-head">
+        <span class="panel-icon">🏠</span>
+        <div>
+          <h2>غرفة اللعب الأونلاين</h2>
+          <p class="panel-desc">شارك الكود أو رابط الدعوة مع أصدقائك</p>
+        </div>
+      </div>
+
+      <div class="room-code-box">
+        <div id="lobby-code" class="room-code">-----</div>
+        <button id="btn-copy-code" class="btn btn-ghost btn-sm">📋 نسخ الكود</button>
+        <button id="btn-copy-invite" class="btn btn-gold btn-sm">🔗 نسخ رابط الدعوة</button>
+      </div>
+
+      <div id="tunnel-box" class="tunnel-box">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <span style="font-size:0.85rem;">لعب أونلاين من خارج الواي فاي:</span>
+          <button id="btn-start-tunnel" class="btn btn-maroon btn-sm">🌐 إنشاء رابط عام</button>
+        </div>
+        <div id="tunnel-link-wrap" class="hidden">
+          <div id="tunnel-url" class="tunnel-url"></div>
+          <button id="btn-copy-link" class="btn btn-gold btn-sm btn-full" style="margin-top:6px;">🔗 نسخ رابط الدعوة للأصدقاء</button>
+        </div>
+      </div>
+
+      <div class="member-list" id="lobby-members"></div>
+
+      <div id="host-controls" class="hidden">
+        <div class="field-row">
+          <div class="field">
+            <label for="on-venue">مكان القعدة</label>
+            <select id="on-venue">
+              <option value="ahwa" selected>🫖 قهوة بلدي مصري</option>
+              <option value="cafe">☕ كافيه عصري</option>
+              <option value="room">🛋️ غرفة صاحبي</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="on-bots">تكملة ببوتات</label>
+            <select id="on-bots">
+              <option value="0" selected>بدون</option>
+              <option value="1">+ 1 بوت</option>
+              <option value="2">+ 2 بوت</option>
+              <option value="3">+ 3 بوتات</option>
+            </select>
+          </div>
+        </div>
+        <label class="toggle-row">
+          <span>تفعيل كروت رمضان</span>
+          <input id="on-ramadan" type="checkbox" checked />
+        </label>
+        <button id="btn-start-online" class="btn btn-gold btn-full btn-lg">ابدأ اللعب ▶</button>
+      </div>
+
+      <div id="guest-wait" class="dock-hint hidden" style="text-align:center; width:100%;">في انتظار المضيف...</div>
+      <div style="margin-top:10px;">
+        <button id="btn-leave-lobby" class="btn btn-ghost btn-sm btn-full">رجوع</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. 3D Room & Tabletop Screen -->
+  <section id="game-screen" class="screen hidden">
+    <canvas id="table-canvas"></canvas>
+
+    <div id="seat-overlays" class="seat-overlays"></div>
+    <div id="deck-badge" class="deck-badge hidden">0</div>
+    <div id="fx-callouts" class="fx-callouts"></div>
+
+    <header class="hud-bar">
+      <div class="hud-left">
+        <span class="pill" id="top-round">جولة 1 / 5</span>
+        <span class="pill hidden" id="top-round-badge"></span>
+        <span class="pill hidden" id="top-room-pill"></span>
+        <span class="timer-pill hidden" id="top-timer">
+          <svg class="timer-ring" viewBox="0 0 24 24">
+            <circle class="ring-bg" cx="12" cy="12" r="9"></circle>
+            <circle class="ring-fg" id="timer-ring-fg" cx="12" cy="12" r="9" stroke-dasharray="56.55" stroke-dashoffset="0"></circle>
+          </svg>
+          <span id="timer-text">20ث</span>
+        </span>
+      </div>
+      <div class="row-btns">
+        <button id="btn-drink-menu" class="btn btn-maroon btn-sm" title="قائمة المشروبات">☕ مشروبي</button>
+        <button id="btn-sip-drink" class="btn btn-ghost btn-sm" title="اشرب من مشروبك">🥤 اشرب</button>
+        <button id="btn-pause-game" class="btn btn-maroon btn-sm" title="إيقاف مؤقت (120ث)">⏸ إيقاف (120ث)</button>
+        <button id="btn-zoom-in" class="btn btn-ghost btn-icon" title="تكبير">+</button>
+        <button id="btn-zoom-out" class="btn btn-ghost btn-icon" title="تصغير">−</button>
+        <button id="btn-camera-toggle" class="btn btn-ghost btn-icon" title="تبديل زاوية الكاميرا">🎥</button>
+        <button id="btn-game-rules" class="btn btn-ghost btn-icon" title="القوانين">؟</button>
+        <button id="btn-toggle-mute" class="btn btn-ghost btn-icon" title="الصوت">🔊</button>
+        <button id="btn-exit-game" class="btn btn-danger btn-icon" title="خروج">✕</button>
+      </div>
+    </header>
+
+    <div id="action-dock" class="action-dock">
+      <span id="dock-hint" class="dock-hint hidden"></span>
+      <button id="btn-peek-ready" class="btn btn-gold btn-sm hidden">جاهز ✓</button>
+      <button id="btn-confirm-swap-drop" class="btn btn-gold btn-sm hidden">نزّل الكارت على الأرض ⬇</button>
+      <button id="btn-discard-drawn" class="btn btn-maroon btn-sm hidden">ارمِ على الأرض ⬇</button>
+      <button id="btn-call-skrew" class="btn btn-danger btn-sm hidden">🔥 سكرو!</button>
+      <button id="btn-basra" class="btn btn-danger btn-sm hidden">💥 بصرة!</button>
+      <button id="btn-pass-basra" class="btn btn-ghost btn-sm hidden">عدّي</button>
+      <button id="btn-inline-yes" class="btn btn-gold btn-sm hidden">بدّل 🔄</button>
+      <button id="btn-inline-no" class="btn btn-ghost btn-sm hidden">سيبهم</button>
+    </div>
+
+    <!-- Global Pause Overlay -->
+    <div id="pause-overlay" class="pause-overlay hidden">
+      <div class="pause-card">
+        <div style="font-size:2.2rem;">⏸️</div>
+        <h3 id="pause-title">اللعبة متوقفة مؤقتاً</h3>
+        <div id="pause-countdown" class="pause-countdown">120ث</div>
+        <p class="pause-sub">لو انتهى الـ 120 ثانية يُضاف +1 كارت وتُمنع من الإيقاف باقي الجيم</p>
+        <button id="btn-resume-game" class="btn btn-gold btn-lg hidden">▶ استكمال اللعب</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modal Layer -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-card" class="modal-card"></div>
+  </div>
+
+  <script src="/js/cards.js"></script>
+  <script src="/js/engine.js"></script>
+  <script src="/js/audio.js"></script>
+  <script src="/js/scene3d.js"></script>
+  <script src="/js/network.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

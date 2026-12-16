@@ -1,0 +1,19 @@
+{
+  "name": "سكرو — أونلاين وأوفلاين",
+  "short_name": "سكرو",
+  "description": "لعبة سكرو الكلاسيكية وإصدار رمضان — أونلاين وأوفلاين",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#0b2419",
+  "theme_color": "#470917",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,2445 @@
+(function (globalScope) {
+  'use strict';
+
+  const Cards = globalScope.SkrewCards;
+
+  // --- Minimal 3D Math (Vec3 & Mat4 column-major for WebGL) ---
+  const Mat4 = {
+    create() {
+      const m = new Float32Array(16);
+      m[0] = m[5] = m[10] = m[15] = 1;
+      return m;
+    },
+    perspective(fovyRad, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovyRad / 2);
+      const nf = 1 / (near - far);
+      const out = new Float32Array(16);
+      out[0] = f / aspect;
+      out[5] = f;
+      out[10] = (far + near) * nf;
+      out[11] = -1;
+      out[14] = 2 * far * near * nf;
+      return out;
+    },
+    lookAt(eye, target, up) {
+      let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+      let len = Math.hypot(zx, zy, zz) || 1;
+      zx /= len; zy /= len; zz /= len;
+
+      let xx = up[1] * zz - up[2] * zy;
+      let xy = up[2] * zx - up[0] * zz;
+      let xz = up[0] * zy - up[1] * zx;
+      len = Math.hypot(xx, xy, xz) || 1;
+      xx /= len; xy /= len; xz /= len;
+
+      const yx = zy * xz - zz * xy;
+      const yy = zz * xx - zx * xz;
+      const yz = zx * xy - zy * xx;
+
+      const out = new Float32Array(16);
+      out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+      out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+      out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+      out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+      out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+      out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+      out[15] = 1;
+      return out;
+    },
+    multiply(a, b) {
+      const out = new Float32Array(16);
+      for (let col = 0; col < 4; col++) {
+        const b0 = b[col * 4], b1 = b[col * 4 + 1], b2 = b[col * 4 + 2], b3 = b[col * 4 + 3];
+        out[col * 4]     = a[0] * b0 + a[4] * b1 + a[8]  * b2 + a[12] * b3;
+        out[col * 4 + 1] = a[1] * b0 + a[5] * b1 + a[9]  * b2 + a[13] * b3;
+        out[col * 4 + 2] = a[2] * b0 + a[6] * b1 + a[10] * b2 + a[14] * b3;
+        out[col * 4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
+      }
+      return out;
+    },
+    fromTRS(pos, rx, ry, rz, sx, sy, sz) {
+      const cy = Math.cos(ry), sy_ = Math.sin(ry);
+      const cx = Math.cos(rx), sx_ = Math.sin(rx);
+      const cz = Math.cos(rz), sz_ = Math.sin(rz);
+
+      const m00 = cy * cz + sy_ * sx_ * sz_;
+      const m01 = cy * (-sz_) + sy_ * sx_ * cz;
+      const m02 = sy_ * cx;
+
+      const m10 = cx * sz_;
+      const m11 = cx * cz;
+      const m12 = -sx_;
+
+      const m20 = -sy_ * cz + cy * sx_ * sz_;
+      const m21 = sy_ * sz_ + cy * sx_ * cz;
+      const m22 = cy * cx;
+
+      const out = new Float32Array(16);
+      out[0] = m00 * sx; out[1] = m10 * sx; out[2]  = m20 * sx; out[3]  = 0;
+      out[4] = m01 * sy; out[5] = m11 * sy; out[6]  = m21 * sy; out[7]  = 0;
+      out[8] = m02 * sz; out[9] = m12 * sz; out[10] = m22 * sz; out[11] = 0;
+      out[12] = pos[0];  out[13] = pos[1];  out[14] = pos[2];   out[15] = 1;
+      return out;
+    },
+    invert(m) {
+      const inv = new Float32Array(16);
+      inv[0] = m[5]  * m[10] * m[15] - m[5]  * m[11] * m[14] - m[9]  * m[6]  * m[15] +
+               m[9]  * m[7]  * m[14] + m[13] * m[6]  * m[11] - m[13] * m[7]  * m[10];
+      inv[4] = -m[4]  * m[10] * m[15] + m[4]  * m[11] * m[14] + m[8]  * m[6]  * m[15] -
+                m[8]  * m[7]  * m[14] - m[12] * m[6]  * m[11] + m[12] * m[7]  * m[10];
+      inv[8] = m[4]  * m[9] * m[15] - m[4]  * m[11] * m[13] - m[8]  * m[5] * m[15] +
+               m[8]  * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+      inv[12] = -m[4]  * m[9] * m[14] + m[4]  * m[10] * m[13] + m[8]  * m[5] * m[14] -
+                 m[8]  * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+      inv[1] = -m[1]  * m[10] * m[15] + m[1]  * m[11] * m[14] + m[9]  * m[2] * m[15] -
+                m[9]  * m[3]  * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+      inv[5] = m[0]  * m[10] * m[15] - m[0]  * m[11] * m[14] - m[8]  * m[2] * m[15] +
+               m[8]  * m[3]  * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+      inv[9] = -m[0]  * m[9] * m[15] + m[0]  * m[11] * m[13] + m[8]  * m[1] * m[15] -
+                m[8]  * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+      inv[13] = m[0]  * m[9] * m[14] - m[0]  * m[10] * m[13] - m[8]  * m[1] * m[14] +
+                m[8]  * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+      inv[2] = m[1]  * m[6] * m[15] - m[1]  * m[7] * m[14] - m[5]  * m[2] * m[15] +
+               m[5]  * m[3] * m[14] + m[13] * m[2] * m[7]  - m[13] * m[3] * m[6];
+      inv[6] = -m[0]  * m[6] * m[15] + m[0]  * m[7] * m[14] + m[4]  * m[2] * m[15] -
+                m[4]  * m[3] * m[14] - m[12] * m[2] * m[7]  + m[12] * m[3] * m[6];
+      inv[10] = m[0]  * m[5] * m[15] - m[0]  * m[7] * m[13] - m[4]  * m[1] * m[15] +
+                m[4]  * m[3] * m[13] + m[12] * m[1] * m[7]  - m[12] * m[3] * m[5];
+      inv[14] = -m[0]  * m[5] * m[14] + m[0]  * m[6] * m[13] + m[4]  * m[1] * m[14] -
+                 m[4]  * m[2] * m[13] - m[12] * m[1] * m[6]  + m[12] * m[2] * m[5];
+      inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] -
+                m[5] * m[3] * m[10] - m[9] * m[2] * m[7]  + m[9] * m[3] * m[6];
+      inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] +
+               m[4] * m[3] * m[10] + m[8] * m[2] * m[7]  - m[8] * m[3] * m[6];
+      inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] -
+                 m[4] * m[3] * m[9]  - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+      inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] +
+                m[4] * m[2] * m[9]  + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+
+      let det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+      if (!det) return null;
+      det = 1.0 / det;
+      for (let i = 0; i < 16; i++) inv[i] *= det;
+      return inv;
+    },
+    transformPoint(m, p) {
+      const x = p[0], y = p[1], z = p[2];
+      const w = m[3] * x + m[7] * y + m[11] * z + m[15] || 1;
+      return [
+        (m[0] * x + m[4] * y + m[8] * z + m[12]) / w,
+        (m[1] * x + m[5] * y + m[9] * z + m[13]) / w,
+        (m[2] * x + m[6] * y + m[10] * z + m[14]) / w
+      ];
+    },
+    transformDir(m, d) {
+      const x = d[0], y = d[1], z = d[2];
+      return [
+        m[0] * x + m[4] * y + m[8] * z,
+        m[1] * x + m[5] * y + m[9] * z,
+        m[2] * x + m[6] * y + m[10] * z
+      ];
+    }
+  };
+
+  function damp(cur, target, lambda, dt) {
+    return cur + (target - cur) * (1 - Math.exp(-lambda * dt));
+  }
+
+  function dampAngle(cur, target, lambda, dt) {
+    let diff = (target - cur + Math.PI) % (Math.PI * 2);
+    if (diff < 0) diff += Math.PI * 2;
+    diff -= Math.PI;
+    return cur + diff * (1 - Math.exp(-lambda * dt));
+  }
+
+  // --- GLSL Shaders ---
+  const WORLD_VS = `
+    attribute vec3 aPos;
+    attribute vec3 aNorm;
+    attribute vec2 aUv;
+    uniform mat4 uVP;
+    uniform mat4 uModel;
+    varying vec3 vWorldPos;
+    varying vec3 vNorm;
+    varying vec2 vUv;
+    void main() {
+      vec4 wp = uModel * vec4(aPos, 1.0);
+      vWorldPos = wp.xyz;
+      vNorm = normalize(mat3(uModel) * aNorm);
+      vUv = aUv;
+      gl_Position = uVP * wp;
+    }
+  `;
+
+  // Multi-venue realistic shader:
+  // uVenue: 0 = قهوة بلدي مصري (Ahwa), 1 = كافيه عصري (Cafe), 2 = غرفة صاحبي (Friend's Room)
+  const WORLD_FS = `
+    precision mediump float;
+    varying vec3 vWorldPos;
+    varying vec3 vNorm;
+    varying vec2 vUv;
+    uniform vec3 uCamPos;
+    uniform float uTime;
+    uniform float uVenue;
+    uniform float uSkrewPulse;
+    uniform float uActiveAngle;
+    uniform float uHasActive;
+    uniform float uMode;
+    // Modes:
+    // 0 = Tabletop Cloth / Surface
+    // 1 = Table Rim Wood & Furniture Wood
+    // 2 = Brushed Brass / Copper / Metal
+    // 3 = Floor (Mosaic Tile / Dark Oak / Home Parquet)
+    // 4 = Under-Table Carpet / Woven Mat
+    // 5 = Environment Walls (Ahwa Mashrabiya / Cafe Rainy Window / Room Walls)
+    // 6 = Warm Emissive Glass / Lantern / Lamp Shade / Tea Glow
+    // 7 = Ceramic Mug / Glass / Prop Accent (Dark Espresso / Porcelain / Blue Glass)
+    // 8 = Illuminated TV / Match Screen with Speaker Grille
+    // 9 = Rich Fabric / Charcoal / Sofa Velvet (Red Burgundy / Navy / Cozy Olive)
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+
+    void main() {
+      vec3 N = normalize(vNorm);
+      vec3 lightPos = vec3(0.0, 6.2, 0.4);
+      vec3 L = normalize(lightPos - vWorldPos);
+      vec3 V = normalize(uCamPos - vWorldPos);
+      vec3 H = normalize(L + V);
+      float diff = max(dot(N, L), 0.0);
+      float r = length(vWorldPos.xz);
+
+      if (uMode < 0.5) {
+        // 0: Tabletop Felt (Skrew Navy / Ahwa Warm Cloth / Cafe Slate-Navy)
+        float grain = hash(floor(vWorldPos.xz * 78.0)) * 0.032;
+        float spot = exp(-r * r * 0.055);
+        float rimAO = smoothstep(5.32, 4.70, r);
+        vec3 centerCol = uVenue < 0.5
+          ? vec3(0.09, 0.21, 0.50)
+          : (uVenue < 1.5 ? vec3(0.07, 0.18, 0.46) : vec3(0.10, 0.22, 0.52));
+        vec3 edgeCol = vec3(0.025, 0.06, 0.20);
+        vec3 baseFelt = mix(edgeCol, centerCol, spot) + grain;
+        baseFelt *= mix(0.55, 1.0, rimAO);
+
+        // Golden inlaid tracks & center Skrew crescent
+        float outerRing = exp(-pow((r - 3.92) * 32.0, 2.0));
+        float innerRing = exp(-pow((r - 1.56) * 34.0, 2.0));
+        baseFelt = mix(baseFelt, vec3(0.92, 0.72, 0.22), outerRing * 0.45 + innerRing * 0.34);
+
+        float dOuter = length(vWorldPos.xz) - 0.65;
+        float dInner = length(vWorldPos.xz - vec2(0.18, -0.08)) - 0.53;
+        float crescent = smoothstep(0.02, -0.02, max(dOuter, -dInner));
+        baseFelt = mix(baseFelt, vec3(0.70, 0.11, 0.16), crescent * 0.36);
+
+        if (uHasActive > 0.5) {
+          float ang = atan(vWorldPos.z, vWorldPos.x);
+          float dAng = abs(atan(sin(ang - uActiveAngle), cos(ang - uActiveAngle)));
+          float arc = smoothstep(0.46, 0.05, dAng) * smoothstep(3.8, 5.15, r) * smoothstep(5.3, 4.9, r);
+          float pulse = 0.75 + 0.25 * sin(uTime * 3.5);
+          baseFelt += vec3(1.0, 0.80, 0.25) * arc * 0.56 * pulse;
+        }
+
+        if (uSkrewPulse > 0.01) {
+          float sp = 0.5 + 0.5 * sin(uTime * 5.0);
+          baseFelt = mix(baseFelt, vec3(0.68, 0.06, 0.11), uSkrewPulse * 0.38 * sp * smoothstep(1.8, 5.2, r));
+        }
+
+        vec3 col = baseFelt * (0.50 + 0.65 * diff);
+        gl_FragColor = vec4(col, 1.0);
+      } else if (uMode < 1.5) {
+        // 1: Rich Wood (Ahwa dark walnut / Cafe smooth espresso wood / Room oak)
+        float theta = atan(vWorldPos.z, vWorldPos.x);
+        float wNoise = noise(vec2(theta * 14.0, r * 6.0 + vWorldPos.y * 4.0));
+        float streak = sin(r * 26.0 + wNoise * 7.0) * 0.5 + 0.5;
+        vec3 darkW = uVenue < 0.5 ? vec3(0.19, 0.03, 0.06) : (uVenue < 1.5 ? vec3(0.12, 0.055, 0.03) : vec3(0.17, 0.09, 0.045));
+        vec3 lightW = uVenue < 0.5 ? vec3(0.39, 0.06, 0.12) : (uVenue < 1.5 ? vec3(0.25, 0.11, 0.065) : vec3(0.34, 0.18, 0.09));
+        vec3 woodCol = mix(darkW, lightW, streak);
+        if (uSkrewPulse > 0.01) {
+          woodCol = mix(woodCol, vec3(0.55, 0.07, 0.12), uSkrewPulse * 0.45);
+        }
+        float spec = pow(max(dot(N, H), 0.0), 46.0);
+        vec3 col = woodCol * (0.38 + 0.82 * diff) + vec3(1.0, 0.88, 0.68) * spec * 0.34;
+        gl_FragColor = vec4(col, 1.0);
+      } else if (uMode < 2.5) {
+        // 2: Brushed Brass / Copper Trim
+        float spec = pow(max(dot(N, H), 0.0), 64.0);
+        vec3 brass = mix(vec3(0.52, 0.36, 0.09), vec3(0.98, 0.82, 0.30), diff);
+        gl_FragColor = vec4(brass + vec3(1.0, 0.94, 0.78) * spec * 0.7, 1.0);
+      } else if (uMode < 3.5) {
+        // 3: Venue Floor
+        float lightPool = exp(-r * r * 0.009);
+        if (uVenue < 0.5) {
+          // Baladi Ahwa classic Egyptian black-and-beige checkerboard cement tiles (بلاط بلدي)
+          vec2 tile = floor(vWorldPos.xz * 0.85);
+          float checker = mod(tile.x + tile.y, 2.0);
+          float grout = step(0.05, fract(vWorldPos.x * 0.85)) * step(0.05, fract(vWorldPos.z * 0.85));
+          vec3 tCol = mix(vec3(0.11, 0.09, 0.08), vec3(0.26, 0.22, 0.17), checker);
+          tCol *= mix(0.55, 1.0, grout);
+          gl_FragColor = vec4(tCol * (0.45 + 0.78 * lightPool), 1.0);
+        } else {
+          // Cafe / Room polished wood floor planks
+          vec2 p = vWorldPos.xz * 0.9;
+          float plank = hash(floor(p));
+          float seam = step(0.04, fract(p.x)) * step(0.04, fract(p.y));
+          float grain = noise(vec2(p.x * 14.0, p.y * 2.5));
+          vec3 fCol = mix(vec3(0.08, 0.045, 0.035), vec3(0.18, 0.10, 0.07), grain * 0.6 + plank * 0.4);
+          fCol *= mix(0.5, 1.0, seam);
+          float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;
+          gl_FragColor = vec4(fCol * (0.45 + 0.82 * lightPool) + vec3(1.0, 0.85, 0.62) * spec * lightPool, 1.0);
+        }
+      } else if (uMode < 4.5) {
+        // 4: Woven Carpet / Rug under Table
+        float weave = hash(floor(vWorldPos.xz * 48.0)) * 0.04;
+        float theta = atan(vWorldPos.z, vWorldPos.x);
+        float border1 = exp(-pow((r - 7.35) * 14.0, 2.0));
+        float border2 = exp(-pow((r - 6.85) * 20.0, 2.0));
+        float motif = 0.5 + 0.5 * cos(theta * 16.0) * cos(r * 5.0);
+        vec3 rug = mix(vec3(0.30, 0.035, 0.085), vec3(0.46, 0.06, 0.13), motif * 0.55) + weave;
+        rug = mix(rug, vec3(0.08, 0.18, 0.45), smoothstep(4.8, 5.9, r) * smoothstep(6.8, 6.2, r) * 0.7);
+        rug = mix(rug, vec3(0.95, 0.76, 0.28), border1 * 0.9 + border2 * 0.75);
+        float lightPool = exp(-r * r * 0.012);
+        gl_FragColor = vec4(rug * (0.55 + 0.72 * lightPool), 1.0);
+      } else if (uMode < 5.5) {
+        // 5: Venue Environment Walls
+        float y = vWorldPos.y;
+        float u = vUv.x;
+        float isWainscot = 1.0 - smoothstep(0.42, 0.52, y);
+        float chairRail = exp(-pow((y - 0.50) * 14.0, 2.0));
+
+        if (uVenue < 0.5) {
+          // Baladi Ahwa: Warm Brick & Islamic Mashrabiya Lattice + Warm Lantern Glow
+          float lattice = sin(u * 62.0) * sin(y * 16.0);
+          float mashrabiya = smoothstep(0.35, 0.6, lattice) * (1.0 - isWainscot) * step(abs(u - 0.5), 0.34) * step(y, 5.2);
+          vec3 wallTop = mix(vec3(0.18, 0.05, 0.03), vec3(0.32, 0.14, 0.06), mashrabiya * 0.75);
+          vec3 wallBot = vec3(0.22, 0.03, 0.07);
+          vec3 base = mix(wallTop, wallBot, isWainscot);
+          float glow = exp(-length(vec2((u - 0.5) * 7.0, y - 2.6)) * 0.55);
+          vec3 col = base * (0.5 + 0.45 * diff);
+          col = mix(col, vec3(0.92, 0.70, 0.22), chairRail * 0.75);
+          col += vec3(1.0, 0.68, 0.24) * glow * 0.72;
+          gl_FragColor = vec4(col, 1.0);
+        } else if (uVenue < 1.5) {
+          // Modern Cafe: Midnight Navy Walls + Large Rainy Night Window Showing Falling Drops & City Lights
+          float winMask = step(abs(u - 0.5), 0.32) * step(0.8, y) * step(y, 5.2);
+          float frame = exp(-pow((abs(u - 0.5) - 0.32) * 35.0, 2.0)) * step(0.75, y) * step(y, 5.25);
+          // Animated rain streaks in window
+          float rainCol = floor(u * 70.0);
+          float rainDrop = fract(y * 0.35 + uTime * (0.9 + hash(vec2(rainCol, 1.0)) * 0.8) + hash(vec2(rainCol, 2.0)));
+          float rainStreak = smoothstep(0.14, 0.0, rainDrop) * step(0.45, hash(vec2(rainCol, 3.0)));
+          // Warm city bokeh outside window
+          vec3 nightSky = mix(vec3(0.02, 0.05, 0.16), vec3(0.06, 0.12, 0.28), smoothstep(0.8, 5.2, y));
+          float bokeh = exp(-length(vec2(u - 0.38, (y - 2.1) * 0.25)) * 18.0) + exp(-length(vec2(u - 0.62, (y - 2.6) * 0.25)) * 15.0);
+          vec3 glassCol = nightSky + vec3(1.0, 0.72, 0.28) * bokeh * 0.55 + vec3(0.65, 0.82, 1.0) * rainStreak * 0.45;
+          vec3 cafeWall = mix(vec3(0.05, 0.10, 0.28), vec3(0.20, 0.035, 0.075), isWainscot);
+          vec3 base = mix(cafeWall * (0.5 + 0.45 * diff), glassCol, winMask);
+          base = mix(base, vec3(0.88, 0.70, 0.25), clamp(chairRail * 0.7 + frame * 0.85, 0.0, 1.0));
+          gl_FragColor = vec4(base, 1.0);
+        } else {
+          // Friend's Room: Navy-Burgundy Cozy Room + Framed Poster + Warm Lamp Pool
+          float archDist = abs(u - 0.5);
+          float archCurve = 4.4 - archDist * archDist * 8.0;
+          float archLine = exp(-pow((y - archCurve) * 8.5, 2.0)) * step(archDist, 0.36);
+          vec3 roomWall = mix(vec3(0.05, 0.11, 0.32), vec3(0.22, 0.035, 0.08), isWainscot);
+          float lampGlow = exp(-length(vec2((u - 0.5) * 8.0, y - 2.2)) * 0.48);
+          vec3 col = roomWall * (0.52 + 0.45 * diff);
+          col = mix(col, vec3(0.92, 0.74, 0.28), clamp(chairRail * 0.72 + archLine * 0.65, 0.0, 1.0));
+          col += vec3(1.0, 0.82, 0.42) * lampGlow * 0.55;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      } else if (uMode < 6.5) {
+        // 6: Warm Glowing Lantern / Lamp Shade / Charcoal Ember
+        float flicker = uVenue < 0.5 ? (0.86 + 0.14 * sin(uTime * 5.0 + vWorldPos.x * 3.0)) : 0.96;
+        vec3 glow = uVenue < 0.5 ? vec3(1.0, 0.78, 0.32) : vec3(1.0, 0.88, 0.62);
+        gl_FragColor = vec4(glow * flicker, 1.0);
+      } else if (uMode < 7.5) {
+        // 7: Ceramic / Glass / Dark Espresso Props
+        float spec = pow(max(dot(N, H), 0.0), 56.0);
+        vec3 propCol = mix(vec3(0.75, 0.72, 0.68), vec3(0.95, 0.93, 0.90), diff);
+        gl_FragColor = vec4(propCol + vec3(1.0) * spec * 0.55, 1.0);
+      } else if (uMode < 8.5) {
+        // 8: Wall TV / Match Screen (Animated broadcast + stage glow)
+        float border = step(0.08, vUv.x) * step(vUv.x, 0.92) * step(0.10, vUv.y) * step(vUv.y, 0.90);
+        float scan = 0.88 + 0.12 * sin(vUv.y * 42.0 + uTime * 3.0);
+        float wave = 0.5 + 0.5 * sin(vUv.x * 10.0 - uTime * 2.2) * cos(vUv.y * 6.0 + uTime * 1.4);
+        vec3 ahwaScreen = mix(vec3(0.08, 0.36, 0.14), vec3(0.95, 0.72, 0.25), wave * 0.45);
+        vec3 cafeScreen = mix(vec3(0.06, 0.18, 0.48), vec3(0.88, 0.52, 0.22), wave * 0.55);
+        vec3 roomScreen = mix(vec3(0.16, 0.10, 0.45), vec3(0.18, 0.72, 0.58), wave * 0.6);
+        vec3 screen = uVenue < 0.5 ? ahwaScreen : (uVenue < 1.5 ? cafeScreen : roomScreen);
+        vec3 bezel = vec3(0.05, 0.05, 0.07);
+        gl_FragColor = vec4(mix(bezel, screen * scan * 1.25, border), 1.0);
+      } else {
+        // 9: Sofa Velvet / Upholstered Seat Fabric / Speaker Cloth
+        float weave = 0.88 + 0.12 * noise(vWorldPos.xz * 26.0 + vWorldPos.y * 12.0);
+        vec3 fab = uVenue < 0.5
+          ? vec3(0.45, 0.08, 0.12)
+          : (uVenue < 1.5 ? vec3(0.10, 0.18, 0.38) : vec3(0.32, 0.08, 0.16));
+        gl_FragColor = vec4(fab * weave * (0.45 + 0.68 * diff), 1.0);
+      }
+    }
+  `;
+
+  const CARD_VS = `
+    attribute vec3 aPos;
+    attribute vec3 aNorm;
+    attribute vec2 aUv;
+    uniform mat4 uVP;
+    uniform mat4 uModel;
+    varying vec3 vWorldPos;
+    varying vec3 vNorm;
+    varying vec2 vUv;
+    void main() {
+      vec4 wp = uModel * vec4(aPos, 1.0);
+      vWorldPos = wp.xyz;
+      vNorm = normalize(mat3(uModel) * aNorm);
+      vUv = aUv;
+      gl_Position = uVP * wp;
+    }
+  `;
+
+  const CARD_FS = `
+    precision mediump float;
+    varying vec3 vWorldPos;
+    varying vec3 vNorm;
+    varying vec2 vUv;
+    uniform sampler2D uTex;
+    uniform vec3 uCamPos;
+    uniform float uTime;
+    uniform float uHighlight;
+    uniform float uUseTex;
+    uniform vec4 uSolidColor;
+
+    void main() {
+      vec3 N = normalize(vNorm);
+      vec3 L = normalize(vec3(0.4, 7.2, 1.5) - vWorldPos);
+      vec3 V = normalize(uCamPos - vWorldPos);
+      vec3 H = normalize(L + V);
+      float diff = max(dot(N, L), 0.0);
+      float spec = pow(max(dot(N, H), 0.0), 48.0);
+      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5);
+
+      vec4 tex = uUseTex > 0.5 ? texture2D(uTex, vUv) : uSolidColor;
+      if (uUseTex > 0.5 && tex.a < 0.15) discard;
+
+      float sheen = exp(-pow((vUv.x + vUv.y - 1.0 - sin(uTime * 0.9) * 0.5) * 6.0, 2.0)) * 0.06;
+      vec3 lit = tex.rgb * (0.78 + 0.30 * diff) + vec3(1.0, 0.96, 0.86) * (spec * 0.15 + sheen);
+
+      float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+      float rimMask = smoothstep(0.08, 0.012, edgeDist);
+      if (uHighlight > 0.5 && uHighlight < 1.5) {
+        lit = mix(lit, vec3(1.0, 0.86, 0.32), rimMask * 0.85 + fresnel * 0.25);
+      } else if (uHighlight >= 1.5 && uHighlight < 2.5) {
+        lit = mix(lit, vec3(0.32, 0.96, 0.55), rimMask * 0.9 + fresnel * 0.3);
+      } else if (uHighlight >= 2.5) {
+        float pulse = 0.65 + 0.35 * sin(uTime * 9.0);
+        lit = mix(lit, vec3(1.0, 0.25, 0.25), rimMask * 0.95 * pulse + fresnel * 0.35);
+      }
+
+      gl_FragColor = vec4(lit, tex.a * uSolidColor.a);
+    }
+  `;
+
+  const SHADOW_VS = `
+    attribute vec2 aPos;
+    uniform mat4 uVP;
+    uniform mat4 uModel;
+    varying vec2 vUv;
+    void main() {
+      vUv = aPos * 0.5 + 0.5;
+      gl_Position = uVP * uModel * vec4(aPos.x, 0.0, aPos.y, 1.0);
+    }
+  `;
+
+  const SHADOW_FS = `
+    precision mediump float;
+    varying vec2 vUv;
+    uniform vec4 uColor;
+    uniform float uMode;
+    void main() {
+      if (uMode < 0.5) {
+        vec2 d = abs(vUv - 0.5) * 2.0;
+        float dist = length(max(d - vec2(0.65, 0.65), 0.0)) / 0.35;
+        float alpha = smoothstep(1.0, 0.0, dist);
+        gl_FragColor = vec4(uColor.rgb, uColor.a * alpha * alpha);
+      } else {
+        float r = length(vUv - 0.5) * 2.0;
+        float ring = exp(-pow((r - 0.82) * 14.0, 2.0));
+        gl_FragColor = vec4(uColor.rgb, uColor.a * ring);
+      }
+    }
+  `;
+
+  function compileShader(gl, type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(sh));
+    }
+    return sh;
+  }
+
+  function createProgram(gl, vsSrc, fsSrc) {
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compileShader(gl, gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(prog, compileShader(gl, gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(prog));
+    }
+    return prog;
+  }
+
+  function createMeshBuffers(gl, positions, normals, uvs, indices) {
+    const posBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+
+    const normBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+
+    const uvBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uvs), gl.STATIC_DRAW);
+
+    const idxBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+
+    return { posBuf, normBuf, uvBuf, idxBuf, count: indices.length };
+  }
+
+  function buildDiscMesh(gl, innerR, outerR, yLow, yHigh, segments) {
+    const positions = [], normals = [], uvs = [], indices = [];
+    const addQuad = (p0, p1, p2, p3, n0, n1, n2, n3) => {
+      const base = positions.length / 3;
+      positions.push(...p0, ...p1, ...p2, ...p3);
+      normals.push(...n0, ...n1, ...n2, ...n3);
+      uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+      indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    };
+
+    for (let i = 0; i < segments; i++) {
+      const a0 = (i / segments) * Math.PI * 2;
+      const a1 = ((i + 1) / segments) * Math.PI * 2;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0);
+      const c1 = Math.cos(a1), s1 = Math.sin(a1);
+
+      if (innerR === 0) {
+        const base = positions.length / 3;
+        positions.push(0, yHigh, 0, c0 * outerR, yHigh, s0 * outerR, c1 * outerR, yHigh, s1 * outerR);
+        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+        uvs.push(0.5, 0.5, 0.5 + c0 * 0.5, 0.5 + s0 * 0.5, 0.5 + c1 * 0.5, 0.5 + s1 * 0.5);
+        indices.push(base, base + 2, base + 1);
+      } else {
+        const midR = innerR + (outerR - innerR) * 0.25;
+        const midR2 = innerR + (outerR - innerR) * 0.78;
+        addQuad(
+          [c0 * innerR, yLow, s0 * innerR], [c0 * midR, yHigh, s0 * midR],
+          [c1 * midR, yHigh, s1 * midR], [c1 * innerR, yLow, s1 * innerR],
+          [-c0 * 0.4, 0.9, -s0 * 0.4], [-c0 * 0.2, 0.98, -s0 * 0.2],
+          [-c1 * 0.2, 0.98, -s1 * 0.2], [-c1 * 0.4, 0.9, -s1 * 0.4]
+        );
+        addQuad(
+          [c0 * midR, yHigh, s0 * midR], [c0 * midR2, yHigh, s0 * midR2],
+          [c1 * midR2, yHigh, s1 * midR2], [c1 * midR, yHigh, s1 * midR],
+          [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0]
+        );
+        addQuad(
+          [c0 * midR2, yHigh, s0 * midR2], [c0 * outerR, yLow - 0.22, s0 * outerR],
+          [c1 * outerR, yLow - 0.22, s1 * outerR], [c1 * midR2, yHigh, s1 * midR2],
+          [c0 * 0.5, 0.85, s0 * 0.5], [c0 * 0.85, 0.5, s0 * 0.85],
+          [c1 * 0.85, 0.5, s1 * 0.85], [c1 * 0.5, 0.85, s1 * 0.5]
+        );
+      }
+    }
+    return createMeshBuffers(gl, positions, normals, uvs, indices);
+  }
+
+  function buildBoxMesh(gl, w, h, d) {
+    const hw = w / 2, hh = h / 2, hd = d / 2;
+    const p = [
+      -hw, hh, -hd,  hw, hh, -hd,  hw, hh, hd,  -hw, hh, hd,
+      -hw, -hh, hd,  hw, -hh, hd,  hw, -hh, -hd,  -hw, -hh, -hd,
+      -hw, -hh, hd,  -hw, hh, hd,  hw, hh, hd,  hw, -hh, hd,
+      hw, -hh, -hd,  hw, hh, -hd,  -hw, hh, -hd,  -hw, -hh, -hd,
+      hw, -hh, hd,  hw, hh, hd,  hw, hh, -hd,  hw, -hh, -hd,
+      -hw, -hh, -hd,  -hw, hh, -hd,  -hw, hh, hd,  -hw, -hh, hd
+    ];
+    const n = [
+      0,1,0, 0,1,0, 0,1,0, 0,1,0,
+      0,-1,0, 0,-1,0, 0,-1,0, 0,-1,0,
+      0,0,1, 0,0,1, 0,0,1, 0,0,1,
+      0,0,-1, 0,0,-1, 0,0,-1, 0,0,-1,
+      1,0,0, 1,0,0, 1,0,0, 1,0,0,
+      -1,0,0, -1,0,0, -1,0,0, -1,0,0
+    ];
+    const uv = [], idx = [];
+    for (let f = 0; f < 6; f++) {
+      uv.push(0,0, 1,0, 1,1, 0,1);
+      const b = f * 4;
+      idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+    }
+    return createMeshBuffers(gl, p, n, uv, idx);
+  }
+
+  function buildCylinderMesh(gl, rTop, rBottom, height, segs) {
+    const p = [], n = [], uv = [], idx = [];
+    const hh = height / 2;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2;
+      const a1 = ((i + 1) / segs) * Math.PI * 2;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0);
+      const c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const b = p.length / 3;
+      p.push(
+        c0 * rBottom, -hh, s0 * rBottom,
+        c0 * rTop, hh, s0 * rTop,
+        c1 * rTop, hh, s1 * rTop,
+        c1 * rBottom, -hh, s1 * rBottom
+      );
+      n.push(c0, 0.1, s0, c0, 0.1, s0, c1, 0.1, s1, c1, 0.1, s1);
+      uv.push(i / segs, 0, i / segs, 1, (i + 1) / segs, 1, (i + 1) / segs, 0);
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+    return createMeshBuffers(gl, p, n, uv, idx);
+  }
+
+  function buildOctagonalWallMesh(gl, radius, yBottom, yTop, sides) {
+    const p = [], n = [], uv = [], idx = [];
+    for (let i = 0; i < sides; i++) {
+      const a0 = (i / sides) * Math.PI * 2 + Math.PI / sides;
+      const a1 = ((i + 1) / sides) * Math.PI * 2 + Math.PI / sides;
+      const x0 = Math.cos(a0) * radius, z0 = Math.sin(a0) * radius;
+      const x1 = Math.cos(a1) * radius, z1 = Math.sin(a1) * radius;
+      const midA = (a0 + a1) / 2;
+      const nx = -Math.cos(midA), nz = -Math.sin(midA);
+      const b = p.length / 3;
+      p.push(x0, yBottom, z0, x0, yTop, z0, x1, yTop, z1, x1, yBottom, z1);
+      n.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+      uv.push(0, 0, 0, 1, 1, 1, 1, 0);
+      idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+    }
+    return createMeshBuffers(gl, p, n, uv, idx);
+  }
+
+  function buildFloorMesh(gl, halfSize, y) {
+    const p = [-halfSize, y, -halfSize, halfSize, y, -halfSize, halfSize, y, halfSize, -halfSize, y, halfSize];
+    const n = [0,1,0, 0,1,0, 0,1,0, 0,1,0];
+    const uv = [0,0, 1,0, 1,1, 0,1];
+    return createMeshBuffers(gl, p, n, uv, [0, 2, 1, 0, 3, 2]);
+  }
+
+  // True 3D rounded-corner card slab mesh so corners are smoothly curved (no sharp rectangle artifacts!)
+  function buildRoundedCardSlabMesh(gl, w, h, t, r) {
+    const hw = w / 2, hh = h / 2, ht = t / 2;
+    const rad = Math.min(r, hw * 0.35, hh * 0.35);
+    const segsPerCorner = 5;
+    const corners = [
+      { cx: hw - rad, cz: -hh + rad, a0: -Math.PI / 2, a1: 0 },
+      { cx: hw - rad, cz: hh - rad,  a0: 0,            a1: Math.PI / 2 },
+      { cx: -hw + rad, cz: hh - rad, a0: Math.PI / 2,  a1: Math.PI },
+      { cx: -hw + rad, cz: -hh + rad, a0: Math.PI,     a1: Math.PI * 1.5 }
+    ];
+    const ring = [];
+    corners.forEach((c) => {
+      for (let i = 0; i <= segsPerCorner; i++) {
+        const a = c.a0 + ((c.a1 - c.a0) * i) / segsPerCorner;
+        ring.push([c.cx + Math.cos(a) * rad, c.cz + Math.sin(a) * rad]);
+      }
+    });
+
+    // Back (+Y)
+    const bp = [0, ht, 0], bn = [0, 1, 0], buv = [0.5, 0.5], bi = [];
+    ring.forEach(([x, z]) => {
+      bp.push(x, ht, z);
+      bn.push(0, 1, 0);
+      buv.push(x / w + 0.5, z / h + 0.5);
+    });
+    for (let i = 1; i <= ring.length; i++) {
+      const next = i === ring.length ? 1 : i + 1;
+      bi.push(0, next, i);
+    }
+    const backMesh = createMeshBuffers(gl, bp, bn, buv, bi);
+
+    // Face (-Y, mirrored X UV so after rotZ = PI it reads cleanly upright)
+    const fp = [0, -ht, 0], fn = [0, -1, 0], fuv = [0.5, 0.5], fi = [];
+    ring.forEach(([x, z]) => {
+      fp.push(x, -ht, z);
+      fn.push(0, -1, 0);
+      fuv.push(0.5 - x / w, z / h + 0.5);
+    });
+    for (let i = 1; i <= ring.length; i++) {
+      const next = i === ring.length ? 1 : i + 1;
+      fi.push(0, i, next);
+    }
+    const faceMesh = createMeshBuffers(gl, fp, fn, fuv, fi);
+
+    // Ivory paper edge strip around rounded perimeter
+    const ep = [], en = [], euv = [], ei = [];
+    for (let i = 0; i < ring.length; i++) {
+      const [x0, z0] = ring[i];
+      const [x1, z1] = ring[(i + 1) % ring.length];
+      const dx = x1 - x0, dz = z1 - z0;
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = dz / len, nz = -dx / len;
+      const b = ep.length / 3;
+      ep.push(x0, -ht, z0, x1, -ht, z1, x1, ht, z1, x0, ht, z0);
+      en.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+      euv.push(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5);
+      ei.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+    const edgeMesh = createMeshBuffers(gl, ep, en, euv, ei);
+
+    return { backMesh, faceMesh, edgeMesh };
+  }
+
+  // --- Main 3D Living Venue & Tabletop Scene Controller ---
+  class SkrewTableScene3D {
+    constructor(canvas, callbacks) {
+      this.canvas = canvas;
+      this.callbacks = callbacks || {};
+      this.gl = null;
+      this.ctx2d = null;
+      this.useWebGL = false;
+      this.textures = new Map();
+      this.canvasCache = new Map();
+
+      this.entities = new Map();
+      this.flights = [];
+      this.particles = [];
+      this.rings = [];
+      this.sipTimers = new Map();
+      this.cupHits = [];
+      this.steamMotes = [];
+      for (let i = 0; i < 32; i++) {
+        this.steamMotes.push({
+          side: i % 2 === 0 ? -1 : 1,
+          kind: i >= 16 ? 'shisha' : 'cup',
+          phase: Math.random() * 4.0,
+          speed: 0.40 + Math.random() * 0.32,
+          drift: (Math.random() - 0.5) * 0.28,
+          size: i >= 16 ? (0.06 + Math.random() * 0.05) : (0.03 + Math.random() * 0.03)
+        });
+      }
+
+      this.gameState = null;
+      this.youId = null;
+      this.interaction = {};
+      this.hoveredId = null;
+      this.lastFxSeq = 0;
+
+      // Camera modes: 'closeup' (zoomed in clearly on cards) | 'room' (full venue room) | 'overhead'
+      this.cameraMode = 'closeup';
+      this.zoomScale = 1.0;
+      this.mouseNDC = [0, 0];
+      this.camParallax = [0, 0];
+      this.camShake = 0;
+      this.camEye = [0, 6.7, 9.0];
+      this.camTarget = [0, 0.08, 0.92];
+      this.vpMat = Mat4.create();
+      this.invVpMat = Mat4.create();
+
+      this.time = 0;
+      this.lastFrameTs = performance.now();
+      this.rafId = null;
+
+      this.initRenderer();
+      this.bindEvents();
+      this.startLoop();
+    }
+
+    initRenderer() {
+      const gl = this.canvas.getContext('webgl', { antialias: true, alpha: false, powerPreference: 'high-performance' })
+        || this.canvas.getContext('experimental-webgl', { antialias: true, alpha: false });
+
+      if (gl) {
+        try {
+          this.gl = gl;
+          this.worldProg = createProgram(gl, WORLD_VS, WORLD_FS);
+          this.cardProg = createProgram(gl, CARD_VS, CARD_FS);
+          this.shadowProg = createProgram(gl, SHADOW_VS, SHADOW_FS);
+
+          // Tabletop
+          this.feltMesh = buildDiscMesh(gl, 0, 5.26, 0, 0, 72);
+          this.brassMesh = buildDiscMesh(gl, 5.18, 5.32, 0.01, 0.06, 72);
+          this.woodMesh = buildDiscMesh(gl, 5.28, 5.92, 0.02, 0.34, 72);
+
+          // 3D Room Architecture (no chairs, no fake chandelier)
+          this.floorMesh = buildFloorMesh(gl, 18.0, -2.25);
+          this.rugMesh = buildDiscMesh(gl, 0, 7.6, -2.23, -2.23, 64);
+          this.wallMesh = buildOctagonalWallMesh(gl, 15.5, -2.25, 9.5, 8);
+          this.pedestalColMesh = buildCylinderMesh(gl, 0.55, 0.92, 2.25, 24);
+          this.pedestalCapMesh = buildCylinderMesh(gl, 2.2, 0.75, 0.35, 24);
+          this.pedestalFootMesh = buildBoxMesh(gl, 4.4, 0.24, 0.65);
+
+          // Real-world Venue 3D Props & Surrounding Furniture (life-sized proportional to cards & table)
+          this.trayMesh = buildCylinderMesh(gl, 0.85, 0.78, 0.06, 24);
+          this.cupMesh = buildCylinderMesh(gl, 0.21, 0.16, 0.42, 16);
+          this.cupTallMesh = buildCylinderMesh(gl, 0.21, 0.16, 0.58, 16);
+          this.cupLiquidMesh = buildCylinderMesh(gl, 0.18, 0.145, 0.38, 16);
+          this.cupHandleMesh = buildBoxMesh(gl, 0.05, 0.22, 0.14);
+          this.strawMesh = buildCylinderMesh(gl, 0.025, 0.025, 0.50, 8);
+          this.saucerMesh = buildCylinderMesh(gl, 0.34, 0.24, 0.04, 16);
+          this.lanternMesh = buildCylinderMesh(gl, 0.28, 0.20, 0.72, 6);
+          this.lampPoleMesh = buildCylinderMesh(gl, 0.09, 0.12, 5.2, 12);
+          this.lampShadeMesh = buildCylinderMesh(gl, 0.62, 1.05, 0.85, 18);
+          this.furnitureBoxMesh = buildBoxMesh(gl, 3.8, 1.4, 1.5);
+          this.clockFaceMesh = buildCylinderMesh(gl, 1.05, 1.05, 0.12, 28);
+          this.clockHandMesh = buildBoxMesh(gl, 0.07, 0.05, 0.80);
+
+          // Proportional Surrounding Cafe Tables, Full-Sized Chairs, Shishas, TV, Speakers, Bar & Snack Bowls
+          this.sideTableTopMesh = buildCylinderMesh(gl, 2.05, 2.00, 0.14, 28);
+          this.sideTableLegMesh = buildCylinderMesh(gl, 0.18, 0.32, 2.05, 14);
+          this.sideTableFootMesh = buildBoxMesh(gl, 2.1, 0.12, 0.28);
+          this.chairSeatMesh = buildBoxMesh(gl, 1.88, 0.16, 1.88);
+          this.chairBackMesh = buildBoxMesh(gl, 1.88, 1.65, 0.16);
+          this.chairLegMesh = buildCylinderMesh(gl, 0.08, 0.065, 1.25, 8);
+          this.dominoMesh = buildBoxMesh(gl, 0.32, 0.07, 0.16);
+          this.tavlaBoxMesh = buildBoxMesh(gl, 1.55, 0.12, 1.05);
+          this.shishaBaseMesh = buildCylinderMesh(gl, 0.26, 0.48, 0.92, 18);
+          this.shishaStemMesh = buildCylinderMesh(gl, 0.075, 0.12, 1.75, 12);
+          this.shishaHeadMesh = buildCylinderMesh(gl, 0.20, 0.11, 0.30, 14);
+          this.shishaEmberMesh = buildCylinderMesh(gl, 0.14, 0.14, 0.10, 12);
+          this.shishaHoseMesh = buildCylinderMesh(gl, 0.042, 0.042, 2.2, 8);
+          this.tvBoxMesh = buildBoxMesh(gl, 5.4, 3.1, 0.24);
+          this.speakerBoxMesh = buildBoxMesh(gl, 1.05, 2.15, 0.90);
+          this.speakerConeMesh = buildCylinderMesh(gl, 0.34, 0.26, 0.12, 18);
+          this.espressoMachineMesh = buildBoxMesh(gl, 1.85, 1.35, 1.15);
+          this.teaKettleMesh = buildCylinderMesh(gl, 0.34, 0.44, 0.72, 16);
+          this.sodaCanMesh = buildCylinderMesh(gl, 0.17, 0.17, 0.42, 16);
+          this.snackBowlMesh = buildCylinderMesh(gl, 0.48, 0.26, 0.26, 16);
+          this.pillowMesh = buildBoxMesh(gl, 0.95, 0.75, 0.42);
+          this.wallPicPlaneMesh = this.buildWallQuadMesh(gl, 1.0, 1.0);
+          this.wallFrameMesh = buildBoxMesh(gl, 1.08, 1.08, 0.12);
+          this.artTextures = new Map();
+
+          // True rounded-corner 3D card slab
+          this.cardSlab = buildRoundedCardSlabMesh(gl, 0.98, 1.42, 0.022, 0.085);
+
+          const shadowBuf = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, shadowBuf);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
+          this.shadowBuf = shadowBuf;
+
+          // Cache uniform & attribute locations once for high-FPS zero-overhead rendering
+          const getLocs = (prog, uniforms) => {
+            const u = {};
+            uniforms.forEach((name) => { u[name] = gl.getUniformLocation(prog, name); });
+            return {
+              u,
+              aPos: gl.getAttribLocation(prog, 'aPos'),
+              aNorm: gl.getAttribLocation(prog, 'aNorm'),
+              aUv: gl.getAttribLocation(prog, 'aUv')
+            };
+          };
+          this.worldLoc = getLocs(this.worldProg, ['uVP', 'uModel', 'uCamPos', 'uTime', 'uVenue', 'uMode', 'uSkrewPulse', 'uActiveAngle', 'uHasActive']);
+          this.cardLoc = getLocs(this.cardProg, ['uVP', 'uModel', 'uCamPos', 'uTime', 'uHighlight', 'uUseTex', 'uSolidColor', 'uTex']);
+          this.shadowLoc = {
+            uVP: gl.getUniformLocation(this.shadowProg, 'uVP'),
+            uModel: gl.getUniformLocation(this.shadowProg, 'uModel'),
+            uColor: gl.getUniformLocation(this.shadowProg, 'uColor'),
+            uMode: gl.getUniformLocation(this.shadowProg, 'uMode'),
+            aPos: gl.getAttribLocation(this.shadowProg, 'aPos')
+          };
+          this.cachedRect = this.canvas.getBoundingClientRect();
+          this.rectFrameAge = 0;
+
+          this.backTexture = this.createTextureFromCanvas(Cards.renderCardBackCanvas(512, 768));
+          this.useWebGL = true;
+          return;
+        } catch (_) {
+          this.gl = null;
+        }
+      }
+
+      this.ctx2d = this.canvas.getContext('2d');
+      this.useWebGL = false;
+    }
+
+    createTextureFromCanvas(srcCanvas) {
+      const gl = this.gl;
+      const pot = document.createElement('canvas');
+      pot.width = 512;
+      pot.height = 1024;
+      const pctx = pot.getContext('2d');
+      pctx.drawImage(srcCanvas, 0, 0, 512, 1024);
+
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pot);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return tex;
+    }
+
+    buildWallQuadMesh(gl, w, h) {
+      const hw = w / 2, hh = h / 2;
+      const p = [-hw, hh, 0,  -hw, -hh, 0,  hw, -hh, 0,  hw, hh, 0];
+      const n = [0, 0, 1,  0, 0, 1,  0, 0, 1,  0, 0, 1];
+      const uv = [0, 0,  0, 1,  1, 1,  1, 0];
+      return createMeshBuffers(gl, p, n, uv, [0, 1, 2, 0, 2, 3]);
+    }
+
+    getVenueArtTexture(key) {
+      if (!this.useWebGL) return null;
+      if (this.artTextures.has(key)) return this.artTextures.get(key);
+
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+
+      const fillGrad = (c1, c2) => {
+        const g = ctx.createLinearGradient(0, 0, 512, 512);
+        g.addColorStop(0, c1);
+        g.addColorStop(1, c2);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 512, 512);
+      };
+
+      const drawBorder = (color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 14;
+        ctx.strokeRect(18, 18, 476, 476);
+        ctx.lineWidth = 3;
+        ctx.strokeRect(34, 34, 444, 444);
+      };
+
+      if (key === 'ahwa_portrait') {
+        // Framed vintage sepia portrait of Um Kalsoum / Classic Ahwa Art
+        fillGrad('#382315', '#170d07');
+        ctx.fillStyle = 'rgba(232,184,75,0.16)';
+        ctx.beginPath();
+        ctx.arc(256, 220, 145, 0, Math.PI * 2);
+        ctx.fill();
+        // Silhouette hair, shawl, vintage mic & moon
+        ctx.fillStyle = '#0e0704';
+        ctx.beginPath();
+        ctx.arc(256, 175, 58, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(256, 305, 108, 92, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+        // Flowing golden scarf drape + sunglasses shimmer + mic
+        ctx.strokeStyle = '#ecc56b';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(256, 290, 96, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+        ctx.fillStyle = '#d9b04f';
+        ctx.fillRect(251, 315, 10, 120);
+        ctx.beginPath();
+        ctx.arc(256, 305, 18, 0, Math.PI * 2);
+        ctx.fill();
+        // Crescent & text
+        ctx.fillStyle = '#f8d778';
+        ctx.font = 'bold 34px Cairo, Tahoma, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('كوكب الشرق', 256, 425);
+        ctx.font = 'bold 22px Cairo, Tahoma, sans-serif';
+        ctx.fillStyle = '#e7c16a';
+        ctx.fillText('ليالي القهوة البلدي ♪', 256, 462);
+        drawBorder('#d4a741');
+      } else if (key === 'ahwa_sign') {
+        fillGrad('#4f0b17', '#1e050b');
+        drawBorder('#efc352');
+        ctx.fillStyle = '#fce194';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 48px Cairo, Tahoma, sans-serif';
+        ctx.fillText('☕ قهوة المعلم', 256, 140);
+        ctx.font = 'bold 30px Cairo, Tahoma, sans-serif';
+        ctx.fillStyle = '#fff3d2';
+        ctx.fillText('شاي كشري • نعناع • كركديه', 256, 235);
+        ctx.fillText('شيشة تفاح • طاولة • دومينو', 256, 295);
+        ctx.fillStyle = '#efc352';
+        ctx.font = 'bold 32px Cairo, Tahoma, sans-serif';
+        ctx.fillText('أهلاً بالحبايب ★ سكرو', 256, 395);
+      } else if (key === 'ahwa_tv') {
+        fillGrad('#0a3b1a', '#06200f');
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(42, 42, 428, 340);
+        ctx.beginPath();
+        ctx.moveTo(256, 42);
+        ctx.lineTo(256, 382);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(256, 212, 58, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#c81928';
+        ctx.fillRect(0, 405, 512, 107);
+        ctx.fillStyle = '#ffd76a';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 34px Cairo, Tahoma, sans-serif';
+        ctx.fillText('مباشر • سهرة القهوة  2 - 1', 256, 470);
+      } else if (key === 'cafe_menu') {
+        fillGrad('#141926', '#0a0d14');
+        drawBorder('#d9b04f');
+        ctx.fillStyle = '#ffd76a';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 42px Cairo, Tahoma, sans-serif';
+        ctx.fillText('☕ CAFE MENU', 256, 98);
+        ctx.textAlign = 'right';
+        ctx.font = 'bold 28px Cairo, Tahoma, sans-serif';
+        ctx.fillStyle = '#f5e8c8';
+        ['إسبريسو دبل  ..... 40', 'كابتشينو كريمي  ... 55', 'آيس لاتيه كراميل . 65', 'موهيتو نعناع  .... 60', 'هوت شوكليت ..... 55']
+          .forEach((line, i) => ctx.fillText(line, 448, 175 + i * 58));
+      } else if (key === 'cafe_art') {
+        fillGrad('#0d224f', '#220b1c');
+        // Stylized golden crescent & Nile reflection over city skyline
+        ctx.fillStyle = '#ffd56c';
+        ctx.beginPath();
+        ctx.arc(330, 145, 52, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#121d42';
+        ctx.beginPath();
+        ctx.arc(348, 136, 45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#070b1a';
+        [45, 110, 195, 280, 365, 430].forEach((x, i) => {
+          const h = 110 + (i % 3) * 55;
+          ctx.fillRect(x, 380 - h, 52, h);
+        });
+        ctx.fillStyle = '#ffd56c';
+        ctx.fillRect(0, 380, 512, 8);
+        ctx.font = 'bold 30px Cairo, Tahoma, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('ليالي الكافيه • Jazz & Coffee', 256, 448);
+        drawBorder('#e6bc55');
+      } else if (key === 'cafe_tv') {
+        fillGrad('#0e1c3f', '#1c0b24');
+        ctx.fillStyle = 'rgba(244,189,71,0.22)';
+        ctx.beginPath();
+        ctx.arc(256, 215, 115, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffd76a';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 58px Cairo, Tahoma, sans-serif';
+        ctx.fillText('☕ ♫', 256, 225);
+        ctx.font = 'bold 30px Cairo, Tahoma, sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('Chill Jazz & Rain Night', 256, 330);
+        drawBorder('#2e477e');
+      } else if (key === 'room_photos') {
+        fillGrad('#2a1c14', '#160d08');
+        drawBorder('#d9b04f');
+        const frames = [
+          { x: 64, y: 65, r: -0.07, bg: '#153978', txt: 'شلة السكرو' },
+          { x: 268, y: 58, r: 0.08, bg: '#6e1021', txt: 'أحلى سهرة' },
+          { x: 74, y: 268, r: 0.05, bg: '#18543d', txt: 'دوري الأبطال' },
+          { x: 274, y: 265, r: -0.06, bg: '#3e2758', txt: 'كوباية شاي' }
+        ];
+        frames.forEach((f) => {
+          ctx.save();
+          ctx.translate(f.x + 84, f.y + 92);
+          ctx.rotate(f.r);
+          ctx.fillStyle = '#f8f5ec';
+          ctx.fillRect(-84, -92, 168, 184);
+          ctx.fillStyle = f.bg;
+          ctx.fillRect(-72, -80, 144, 126);
+          ctx.fillStyle = '#ffd76a';
+          ctx.beginPath();
+          ctx.arc(0, -18, 28, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#222';
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 18px Cairo, Tahoma, sans-serif';
+          ctx.fillText(f.txt, 0, 74);
+          ctx.restore();
+        });
+      } else if (key === 'room_poster') {
+        fillGrad('#122452', '#070e26');
+        drawBorder('#f4bd47');
+        ctx.fillStyle = '#f4bd47';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 52px Cairo, Tahoma, sans-serif';
+        ctx.fillText('🏆 سكرو', 256, 150);
+        ctx.fillStyle = '#b4192a';
+        ctx.beginPath();
+        ctx.arc(256, 275, 82, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff5da';
+        ctx.font = 'bold 42px Cairo, Tahoma, sans-serif';
+        ctx.fillText('VIP', 256, 290);
+        ctx.font = 'bold 26px Cairo, Tahoma, sans-serif';
+        ctx.fillStyle = '#fce2a0';
+        ctx.fillText('قعدة الصحاب • بلايستيشن', 256, 430);
+      } else if (key === 'room_tv') {
+        fillGrad('#181136', '#0d2e3d');
+        ctx.fillStyle = '#1b6f39';
+        ctx.fillRect(42, 42, 428, 320);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(54, 54, 404, 296);
+        ctx.fillStyle = '#f8f5ec';
+        ctx.beginPath();
+        ctx.arc(256, 202, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffd76a';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 36px Cairo, Tahoma, sans-serif';
+        ctx.fillText('🎮 PlayStation Night', 256, 445);
+      }
+
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.artTextures.set(key, tex);
+      return tex;
+    }
+
+    getCardFaceTexture(card) {
+      if (!card || !card.key) return this.backTexture;
+      if (this.useWebGL) {
+        if (!this.textures.has(card.key)) {
+          const c = Cards.renderCardFaceCanvas(card, 512, 768);
+          this.textures.set(card.key, this.createTextureFromCanvas(c));
+        }
+        return this.textures.get(card.key);
+      }
+      if (!this.canvasCache.has(card.key)) {
+        this.canvasCache.set(card.key, Cards.renderCardFaceCanvas(card, 256, 384));
+      }
+      return this.canvasCache.get(card.key);
+    }
+
+    getCardBackCanvasCached() {
+      if (!this.canvasCache.has('__back')) {
+        this.canvasCache.set('__back', Cards.renderCardBackCanvas(256, 384));
+      }
+      return this.canvasCache.get('__back');
+    }
+
+    bindEvents() {
+      this._onMove = (e) => {
+        const rect = this.canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+        this.mouseNDC = [nx, ny];
+        const hit = this.hitTest(e.clientX, e.clientY) || this.hitTestCup(e.clientX, e.clientY);
+        const nextHover = hit ? hit.hitId : null;
+        if (nextHover !== this.hoveredId) {
+          this.hoveredId = nextHover;
+          this.canvas.style.cursor = hit ? 'pointer' : 'default';
+          if (hit && hit.selectable && this.callbacks.onHoverSelectable) {
+            this.callbacks.onHoverSelectable();
+          }
+        }
+      };
+
+      this._onClick = (e) => {
+        const hit = this.hitTest(e.clientX, e.clientY) || this.hitTestCup(e.clientX, e.clientY);
+        if (hit && this.callbacks.onHit) {
+          this.callbacks.onHit(hit);
+        }
+      };
+
+      this._onWheel = (e) => {
+        e.preventDefault();
+        this.zoomScale = Math.min(1.45, Math.max(0.68, this.zoomScale + (e.deltaY > 0 ? 0.08 : -0.08)));
+      };
+
+      this.canvas.addEventListener('mousemove', this._onMove);
+      this.canvas.addEventListener('click', this._onClick);
+      this.canvas.addEventListener('wheel', this._onWheel, { passive: false });
+    }
+
+    destroy() {
+      if (this.rafId) cancelAnimationFrame(this.rafId);
+      this.canvas.removeEventListener('mousemove', this._onMove);
+      this.canvas.removeEventListener('click', this._onClick);
+      this.canvas.removeEventListener('wheel', this._onWheel);
+    }
+
+    toggleCameraAngle() {
+      const order = ['closeup', 'room', 'overhead'];
+      const nextIdx = (order.indexOf(this.cameraMode) + 1) % order.length;
+      this.cameraMode = order[nextIdx];
+      this.zoomScale = 1.0;
+      return this.cameraMode;
+    }
+
+    getSeatGeometry(relIndex, totalPlayers) {
+      const angle = Math.PI / 2 + (relIndex / totalPlayers) * Math.PI * 2;
+      const rSeat = relIndex === 0 ? 3.25 : 3.22;
+      const x = rSeat * Math.cos(angle);
+      const z = rSeat * Math.sin(angle);
+      const inX = -Math.cos(angle);
+      const inZ = -Math.sin(angle);
+      const tanX = Math.sin(angle);
+      const tanZ = -Math.cos(angle);
+      const yaw = Math.atan2(-inX, -inZ);
+      return { angle, rSeat, x, z, inX, inZ, tanX, tanZ, yaw };
+    }
+
+    getSlotWorldTransform(seatGeom, cardIdx, totalCards, isSelf) {
+      const rows = totalCards > 8 ? 3 : 2;
+      const numCols = Math.ceil(totalCards / rows);
+      const col = Math.floor(cardIdx / rows);
+      const row = cardIdx % rows;
+
+      const maxSpan = isSelf ? 3.45 : 2.35;
+      const baseScale = isSelf ? 0.94 : 0.72;
+      const rawColStep = isSelf ? 1.02 : 0.76;
+      const fit = numCols * rawColStep > maxSpan ? maxSpan / (numCols * rawColStep) : 1.0;
+
+      const scale = baseScale * fit * (rows > 2 ? 0.84 : 1.0);
+      const colStep = rawColStep * fit;
+      const rowStep = (isSelf ? 1.42 : 1.06) * fit * (rows > 2 ? 0.84 : 1.0);
+
+      const colOffset = ((numCols - 1) / 2 - col) * colStep;
+      const rowOffset = ((rows - 1) / 2 - row) * rowStep;
+
+      const x = seatGeom.x + seatGeom.tanX * colOffset + seatGeom.inX * rowOffset;
+      const z = seatGeom.z + seatGeom.tanZ * colOffset + seatGeom.inZ * rowOffset;
+      const organicTilt = (((cardIdx * 7) % 5) - 2) * 0.016;
+
+      return {
+        pos: [x, 0.012, z],
+        rotY: seatGeom.yaw + organicTilt,
+        scale,
+        col,
+        row,
+        numCols,
+        rows
+      };
+    }
+
+    syncState(state, youId, interaction) {
+      this.gameState = state;
+      this.youId = youId;
+      this.interaction = interaction || {};
+
+      if (!state) return;
+
+      const players = state.players;
+      const youIndex = Math.max(0, players.findIndex((p) => p.id === youId));
+      const n = players.length;
+      const activeIds = new Set();
+
+      // 1. Deck stack
+      if (state.deckCount > 0) {
+        const deckLayers = Math.min(18, Math.max(2, Math.ceil(state.deckCount / 3)));
+        for (let i = 0; i < deckLayers; i++) {
+          const id = i === deckLayers - 1 ? '__deck_top' : `__deck_layer_${i}`;
+          activeIds.add(id);
+          const isTop = i === deckLayers - 1;
+          this.upsertEntity(id, {
+            pos: [-0.84, 0.012 + i * 0.021, -0.05],
+            rotX: 0,
+            rotY: ((i * 13) % 7 - 3) * 0.012,
+            rotZ: 0,
+            scale: 1.02,
+            card: null,
+            showFront: false,
+            highlight: isTop && this.interaction.deckClickable ? 1 : 0,
+            interactive: isTop,
+            hitAction: isTop ? { kind: 'DECK' } : null
+          });
+        }
+      }
+
+      // 2. Discard pile stack
+      const discPreview = state.discardPreview || (state.topDiscard ? [state.topDiscard] : []);
+      const isMandatorySwapDrop = state.phase === 'DRAWN_SWAP_REVEAL' && state.activePlayerId === youId;
+      discPreview.forEach((c, i) => {
+        const isTop = i === discPreview.length - 1;
+        const id = `__disc_${c.id}`;
+        activeIds.add(id);
+        const jitter = (((c.id.length * 11 + i * 17) % 13) - 6) * 0.028;
+        this.upsertEntity(id, {
+          pos: [0.84, 0.014 + i * 0.022, -0.05],
+          rotX: 0,
+          rotY: jitter,
+          rotZ: Math.PI,
+          scale: isTop ? 1.08 : 1.0,
+          card: c,
+          showFront: true,
+          highlight: isTop && (this.interaction.discardClickable || isMandatorySwapDrop) ? 1 : 0,
+          interactive: isTop && (state.discardCount > 0 || isMandatorySwapDrop),
+          hitAction: isTop ? { kind: 'DISCARD' } : null
+        });
+      });
+
+      // 3. Player's drawn card hovering in front of camera
+      if (state.drawnCard && state.activePlayerId === youId && (state.phase === 'DRAWN_DECISION' || state.phase === 'DRAWN_SWAP_REVEAL')) {
+        const id = `__drawn_${state.drawnCard.id}`;
+        activeIds.add(id);
+        const isSwapReveal = state.phase === 'DRAWN_SWAP_REVEAL';
+        this.upsertEntity(id, {
+          pos: [isSwapReveal ? -0.92 : 0, 2.25, 2.45],
+          rotX: this.cameraMode === 'overhead' ? 0.34 : 0.78,
+          rotY: isSwapReveal ? 0.08 : 0,
+          rotZ: Math.PI,
+          scale: isSwapReveal ? 1.32 : 1.46,
+          card: state.drawnCard,
+          showFront: true,
+          highlight: isSwapReveal ? 2 : 1,
+          interactive: !isSwapReveal && state.drawnFrom === 'deck',
+          hitAction: !isSwapReveal ? { kind: 'DRAWN_CARD' } : null
+        });
+      }
+
+      // Collect all currently lifted peek cards so we spread them cleanly side-by-side without ever overlapping!
+      const liftedPeekIds = [];
+      players.forEach((p) => {
+        p.cards.forEach((c, cIdx) => {
+          const isTablePeek = state.tablePeek && state.tablePeek.items.some((it) => it.playerId === p.id && it.cardIndex === cIdx);
+          const isInitPeek = p.id === youId && state.phase === 'INITIAL_PEEK' && !p.peekReady && !c.hidden;
+          if (isTablePeek || isInitPeek) liftedPeekIds.push(c.id);
+        });
+      });
+
+      // 4. Each player's cards around the table
+      players.forEach((p, idx) => {
+        const rel = (idx - youIndex + n) % n;
+        const geom = this.getSeatGeometry(rel, n);
+        const isSelf = p.id === youId;
+        const isActive = state.activePlayerId === p.id && state.phase !== 'INITIAL_PEEK' && state.phase !== 'ROUND_END' && state.phase !== 'MATCH_END';
+
+        if (!isSelf && isActive && state.hasOpponentDrawn) {
+          const holdId = `__opp_hold_${p.id}`;
+          activeIds.add(holdId);
+          const showOpp = !!state.drawnPreviewForOthers;
+          this.upsertEntity(holdId, {
+            pos: [geom.x + geom.inX * 0.55, 1.05, geom.z + geom.inZ * 0.55],
+            rotX: 0.25,
+            rotY: geom.yaw,
+            rotZ: showOpp ? Math.PI : 0,
+            scale: 0.9,
+            card: state.drawnPreviewForOthers || null,
+            showFront: showOpp,
+            highlight: 0,
+            interactive: false
+          });
+        }
+
+        p.cards.forEach((c, cIdx) => {
+          const slot = this.getSlotWorldTransform(geom, cIdx, p.cards.length, isSelf);
+          const id = c.id;
+          activeIds.add(id);
+
+          const peekOrder = liftedPeekIds.indexOf(id);
+          const isLiftedPeek = peekOrder >= 0;
+          const isSwapRevealCard = isSelf && state.phase === 'DRAWN_SWAP_REVEAL' && state.activePlayerId === youId && cIdx === state.pendingSwapIndex;
+          const showFront = !c.hidden;
+
+          let highlight = 0;
+          let selectable = false;
+          let hitAction = null;
+
+          const pickInfo = this.interaction.getCardInteraction
+            ? this.interaction.getCardInteraction(p, c, cIdx, isSelf)
+            : null;
+          if (pickInfo) {
+            highlight = pickInfo.highlight || 0;
+            selectable = !!pickInfo.selectable;
+            hitAction = pickInfo.hitAction || null;
+          }
+
+          let targetX = slot.pos[0];
+          let targetY = slot.pos[1];
+          let targetZ = slot.pos[2];
+          let targetRotX = 0;
+          let targetRotY = slot.rotY;
+          let targetScale = slot.scale;
+
+          if (isSwapRevealCard) {
+            // Chosen hand card lifts cleanly to the right of the drawn card so player sees what they're dropping!
+            targetX = 0.92;
+            targetY = 2.25;
+            targetZ = 2.45;
+            targetRotX = this.cameraMode === 'overhead' ? 0.34 : 0.78;
+            targetRotY = -0.08;
+            targetScale = 1.32;
+            highlight = 3;
+            selectable = true;
+            hitAction = { kind: 'CONFIRM_SWAP_DROP' };
+          } else if (isSelf && state.phase === 'MESAHARATY_CHALLENGE' && showFront) {
+            // 10s Mesaharaty challenge: reveal all own cards cleanly in their exact grid sides so player can spot El Haramy
+            const colExpand = slot.numCols <= 2 ? 1.28 : 1.16;
+            targetX = slot.pos[0] * colExpand;
+            targetY = slot.row === 0 ? 2.10 : 1.02;
+            targetZ = slot.pos[2] + (slot.row === 0 ? -0.14 : 0.34);
+            targetRotX = this.cameraMode === 'overhead' ? 0.30 : 0.70;
+            targetRotY = 0;
+            targetScale = slot.numCols <= 2 ? 1.12 : 0.94;
+            if (c.key === 'el_haramy') {
+              highlight = 2;
+            }
+          } else if (isLiftedPeek) {
+            // Preserve the EXACT side/quadrant (left/right & top/bottom row) of each card without overlap!
+            if (isSelf) {
+              const colExpand = slot.numCols <= 2 ? 1.34 : 1.18;
+              targetX = slot.pos[0] * colExpand;
+              targetY = slot.row === 0 ? 2.52 : (slot.row === 1 ? 1.32 : 0.75);
+              targetZ = slot.pos[2] + (slot.row === 0 ? -0.18 : 0.42);
+              targetRotX = this.cameraMode === 'overhead' ? 0.34 : 0.72;
+              targetRotY = 0;
+              targetScale = slot.numCols <= 2 ? 1.24 : 1.02;
+            } else {
+              targetX = slot.pos[0] * 1.06;
+              targetY = slot.row === 0 ? 1.92 : 1.18;
+              targetZ = slot.pos[2] * 0.92;
+              targetRotX = this.cameraMode === 'overhead' ? 0.34 : 0.72;
+              targetRotY = 0;
+              targetScale = 1.06;
+            }
+            highlight = Math.max(highlight, 1);
+          }
+
+          this.upsertEntity(id, {
+            pos: [targetX, targetY, targetZ],
+            rotX: targetRotX,
+            rotY: targetRotY,
+            rotZ: showFront ? Math.PI : 0,
+            scale: targetScale,
+            card: showFront ? c : null,
+            showFront,
+            highlight,
+            selectable,
+            interactive: !!hitAction,
+            hitAction
+          });
+        });
+      });
+
+      for (const [eid] of this.entities) {
+        if (!activeIds.has(eid)) {
+          this.entities.delete(eid);
+        }
+      }
+
+      if (state.lastFx && state.lastFx.seq !== this.lastFxSeq) {
+        this.lastFxSeq = state.lastFx.seq;
+        this.triggerFx(state.lastFx);
+      }
+    }
+
+    upsertEntity(id, target) {
+      const existing = this.entities.get(id);
+      if (existing) {
+        existing.target = target;
+        if (target.card) existing.card = target.card;
+      } else {
+        this.entities.set(id, {
+          id,
+          pos: [target.pos[0], target.pos[1], target.pos[2]],
+          rotX: target.rotX,
+          rotY: target.rotY,
+          rotZ: target.rotZ,
+          scale: target.scale,
+          card: target.card,
+          target
+        });
+      }
+    }
+
+    getSeatWorldPos(playerId) {
+      if (!this.gameState) return [0, 0, 0];
+      const players = this.gameState.players;
+      const youIdx = Math.max(0, players.findIndex((p) => p.id === this.youId));
+      const pIdx = players.findIndex((p) => p.id === playerId);
+      if (pIdx < 0) return [0, 0, 0];
+      const rel = (pIdx - youIdx + players.length) % players.length;
+      const g = this.getSeatGeometry(rel, players.length);
+      return [g.x, 0.25, g.z];
+    }
+
+    getDeckScreenPos() {
+      return this.projectToScreen([-1.32, 0.35, 0.42]);
+    }
+
+    getSeatScreenPos(playerId) {
+      if (!this.gameState) return null;
+      const players = this.gameState.players;
+      const youIdx = Math.max(0, players.findIndex((p) => p.id === this.youId));
+      const pIdx = players.findIndex((p) => p.id === playerId);
+      if (pIdx < 0) return null;
+      const rel = (pIdx - youIdx + players.length) % players.length;
+      let wx, wz;
+      if (rel === 0) {
+        const rows = players[pIdx].cards.length > 8 ? 3 : 2;
+        const numCols = Math.max(2, Math.ceil(players[pIdx].cards.length / rows));
+        wx = -1.2 - numCols * 0.48;
+        wz = 3.72;
+      } else {
+        const angle = Math.PI / 2 + (rel / players.length) * Math.PI * 2;
+        const rBadge = 5.45;
+        wx = rBadge * Math.cos(angle);
+        wz = rBadge * Math.sin(angle);
+      }
+      const pt = this.projectToScreen([wx, 0.46, wz]);
+      if (!pt) return null;
+      const rect = this.cachedRect || this.canvas.getBoundingClientRect();
+      return {
+        x: Math.max(rect.left + 72, Math.min(rect.right - 72, pt.x)),
+        y: Math.max(rect.top + 58, Math.min(rect.bottom - 72, pt.y))
+      };
+    }
+
+    projectToScreen(worldPos) {
+      const m = this.vpMat;
+      const x = worldPos[0], y = worldPos[1], z = worldPos[2];
+      const cx = m[0] * x + m[4] * y + m[8]  * z + m[12];
+      const cy = m[1] * x + m[5] * y + m[9]  * z + m[13];
+      const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+      if (cw <= 0.001) return null;
+      const ndcX = cx / cw;
+      const ndcY = cy / cw;
+      const rect = this.cachedRect || this.canvas.getBoundingClientRect();
+      return {
+        x: rect.left + (ndcX * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-ndcY * 0.5 + 0.5) * rect.height
+      };
+    }
+
+    // --- 3D Flight & Particle Effects (Realistic Weighted Table Speeds) ---
+    triggerFx(fx) {
+      const deckPos = [-0.84, 0.28, -0.05];
+      const discPos = [0.84, 0.25, -0.05];
+
+      if (fx.type === 'DEAL') {
+        let idx = 0;
+        for (const [id, ent] of this.entities) {
+          if (id.startsWith('__')) continue;
+          ent.pos = [deckPos[0], deckPos[1] + 0.08, deckPos[2]];
+          ent.rotY = 0;
+          ent.rotZ = 0;
+          this.flights.push({
+            id,
+            from: [...deckPos],
+            arcHeight: 1.25,
+            delay: idx * 0.09,
+            elapsed: 0,
+            duration: 0.72,
+            spinY: Math.PI * 1.05
+          });
+          idx += 1;
+        }
+        return;
+      }
+
+      if (fx.type === 'DRAW_DECK') {
+        const entId = fx.actorId === this.youId ? `__drawn_${fx.cardId}` : `__opp_hold_${fx.actorId}`;
+        const ent = this.entities.get(entId);
+        if (ent) {
+          ent.pos = [...deckPos];
+          this.flights.push({ id: entId, from: [...deckPos], arcHeight: 1.05, delay: 0, elapsed: 0, duration: 0.64, spinY: 0.35 });
+        }
+        return;
+      }
+
+      if (fx.type === 'DRAW_DISCARD') {
+        const entId = fx.actorId === this.youId ? `__drawn_${fx.cardId}` : `__opp_hold_${fx.actorId}`;
+        const ent = this.entities.get(entId);
+        if (ent) {
+          ent.pos = [...discPos];
+          this.flights.push({ id: entId, from: [...discPos], arcHeight: 1.05, delay: 0, elapsed: 0, duration: 0.64, spinY: -0.28 });
+        }
+        return;
+      }
+
+      if (fx.type === 'SWAP_DISCARD') {
+        const inEnt = this.entities.get(fx.inCardId);
+        const actorPos = this.getSeatWorldPos(fx.actorId);
+        const inFrom = fx.actorId === this.youId ? [-0.92, 2.25, 2.45] : [actorPos[0], 1.15, actorPos[2]];
+        if (inEnt) {
+          inEnt.pos = [...inFrom];
+          this.flights.push({ id: fx.inCardId, from: [...inFrom], arcHeight: 0.92, delay: 0, elapsed: 0, duration: 0.78, spinY: 0.22 });
+        }
+        const discEntId = `__disc_${fx.outCardId}`;
+        const discEnt = this.entities.get(discEntId);
+        if (discEnt) {
+          const fromPos = fx.actorId === this.youId ? [0.92, 2.25, 2.45] : actorPos;
+          discEnt.pos = [...fromPos];
+          this.flights.push({ id: discEntId, from: [...fromPos], arcHeight: 1.25, delay: 0.14, elapsed: 0, duration: 0.80, spinY: Math.PI * 0.85 });
+        }
+        return;
+      }
+
+      if (fx.type === 'CROSS_SWAP') {
+        const actorPos = this.getSeatWorldPos(fx.actorId);
+        const targetPos = this.getSeatWorldPos(fx.targetId);
+        if (fx.aId) {
+          const aEnt = this.entities.get(fx.aId);
+          if (aEnt) {
+            aEnt.pos = [...targetPos];
+            this.flights.push({ id: fx.aId, from: [...targetPos], arcHeight: 1.28, delay: 0, elapsed: 0, duration: 0.86, spinY: 0.5 });
+          }
+        }
+        if (fx.bId) {
+          const bEnt = this.entities.get(fx.bId);
+          if (bEnt) {
+            bEnt.pos = [...actorPos];
+            this.flights.push({ id: fx.bId, from: [...actorPos], arcHeight: 1.28, delay: 0.08, elapsed: 0, duration: 0.86, spinY: -0.5 });
+          }
+        }
+        return;
+      }
+
+      if (fx.type === 'GIVE_CARD' && fx.cardId) {
+        const actorPos = this.getSeatWorldPos(fx.actorId);
+        const ent = this.entities.get(fx.cardId);
+        if (ent) {
+          ent.pos = [...actorPos];
+          this.flights.push({ id: fx.cardId, from: [...actorPos], arcHeight: 1.35, delay: 0, elapsed: 0, duration: 0.82, spinY: 0.65 });
+        }
+        return;
+      }
+
+      if (fx.type === 'DISCARD_DRAWN' || fx.type === 'DISCARD_ACTION') {
+        const discEntId = `__disc_${fx.cardId}`;
+        const discEnt = this.entities.get(discEntId);
+        const from = fx.actorId === this.youId ? [0, 2.25, 2.45] : this.getSeatWorldPos(fx.actorId);
+        if (discEnt) {
+          discEnt.pos = [...from];
+          this.flights.push({ id: discEntId, from: [...from], arcHeight: 1.15, delay: 0, elapsed: 0, duration: 0.68, spinY: 0.42 });
+        }
+        return;
+      }
+
+      if (fx.type === 'BASRA_HIT') {
+        const discEntId = `__disc_${fx.cardId}`;
+        const discEnt = this.entities.get(discEntId);
+        const from = this.getSeatWorldPos(fx.actorId);
+        if (discEnt) {
+          discEnt.pos = [...from];
+          this.flights.push({ id: discEntId, from: [...from], arcHeight: 1.50, delay: 0, elapsed: 0, duration: 0.64, spinY: Math.PI * 1.4 });
+        }
+        this.spawnBurst([0.84, 0.14, -0.05], [1.0, 0.84, 0.25], 28);
+        this.rings.push({ pos: [0.84, 0.04, -0.05], color: [1.0, 0.84, 0.25], age: 0, duration: 0.72, maxScale: 2.2 });
+        this.camShake = 0.22;
+        if (this.callbacks.onCallout) this.callbacks.onCallout(discPos, '💥 بصرة!', false);
+        return;
+      }
+
+      if (fx.type === 'PENALTY') {
+        const seatPos = this.getSeatWorldPos(fx.targetId);
+        if (fx.cardId) {
+          const ent = this.entities.get(fx.cardId);
+          if (ent) {
+            ent.pos = [...deckPos];
+            this.flights.push({ id: fx.cardId, from: [...deckPos], arcHeight: 1.50, delay: 0, elapsed: 0, duration: 0.76, spinY: Math.PI });
+          }
+        }
+        this.spawnBurst(seatPos, [1.0, 0.25, 0.25], 20);
+        this.rings.push({ pos: [seatPos[0], 0.04, seatPos[2]], color: [1.0, 0.22, 0.22], age: 0, duration: 0.75, maxScale: 2.0 });
+        this.camShake = 0.26;
+        if (this.callbacks.onCallout) this.callbacks.onCallout(seatPos, '⚠️ +1 عقوبة!', true);
+        return;
+      }
+
+      if (fx.type === 'CALL_SKREW') {
+        const seatPos = this.getSeatWorldPos(fx.actorId);
+        this.spawnBurst(seatPos, [1.0, 0.35, 0.15], 30);
+        this.rings.push({ pos: [0, 0.04, 0], color: [1.0, 0.22, 0.22], age: 0, duration: 0.9, maxScale: 5.5 });
+        this.camShake = 0.34;
+        if (this.callbacks.onCallout) this.callbacks.onCallout(seatPos, fx.forced ? '🥁 سكرو إجباري!' : '🔥 سكرو!', true);
+        return;
+      }
+
+      if (fx.type === 'CANNON') {
+        const tPos = this.getSeatWorldPos(fx.targetId);
+        this.spawnBurst(tPos, [1.0, 0.55, 0.15], 32);
+        this.rings.push({ pos: [tPos[0], 0.04, tPos[2]], color: [1.0, 0.4, 0.15], age: 0, duration: 0.85, maxScale: 2.5 });
+        this.camShake = 0.38;
+        if (this.callbacks.onCallout) this.callbacks.onCallout(tPos, '💣 المدفع!', true);
+        return;
+      }
+
+      if (fx.type === 'SERVE_DRINK' || fx.type === 'SIP_DRINK') {
+        if (fx.playerId) this.sipTimers.set(fx.playerId, 1.0);
+        const sPos = this.getSeatWorldPos(fx.playerId);
+        if (this.callbacks.onCallout) {
+          this.callbacks.onCallout(sPos, fx.type === 'SERVE_DRINK' ? `☕ ${fx.drinkName || 'مشروب'}` : '🥤 صحة!', false);
+        }
+        return;
+      }
+
+      if (fx.type === 'MESAHARATY_START') {
+        this.rings.push({ pos: [0, 0.04, 0], color: [0.98, 0.78, 0.25], age: 0, duration: 0.95, maxScale: 5.2 });
+        if (this.callbacks.onCallout) this.callbacks.onCallout([0, 0.5, 0], '🥁 المسحراتي! دور على الحرامي', true);
+        return;
+      }
+
+      if (fx.type === 'MESAHARATY_CANCELLED') {
+        const actorPos = this.getSeatWorldPos(fx.actorId);
+        this.spawnBurst(actorPos, [0.22, 0.9, 0.45], 28);
+        this.rings.push({ pos: [0.84, 0.04, -0.05], color: [0.22, 0.9, 0.45], age: 0, duration: 0.8, maxScale: 2.4 });
+        if (this.callbacks.onCallout) this.callbacks.onCallout(actorPos, '🕵️ الحرامي أوقف السكرو!', false);
+      }
+    }
+
+    spawnBurst(origin, color, count) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 1.4 + Math.random() * 2.8;
+        this.particles.push({
+          pos: [origin[0], origin[1] + 0.15, origin[2]],
+          vel: [Math.cos(ang) * spd, 2.2 + Math.random() * 2.8, Math.sin(ang) * spd],
+          color,
+          age: 0,
+          life: 0.55 + Math.random() * 0.45,
+          size: 0.06 + Math.random() * 0.06
+        });
+      }
+    }
+
+    // --- 3D Raycast Hit Testing ---
+    hitTest(clientX, clientY) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
+
+      const near = Mat4.transformPoint(this.invVpMat, [ndcX, ndcY, -1]);
+      const far = Mat4.transformPoint(this.invVpMat, [ndcX, ndcY, 1]);
+      let dx = far[0] - near[0], dy = far[1] - near[1], dz = far[2] - near[2];
+      const len = Math.hypot(dx, dy, dz) || 1;
+      dx /= len; dy /= len; dz /= len;
+
+      let best = null;
+      let bestDist = Infinity;
+
+      for (const [, ent] of this.entities) {
+        if (!ent.target || !ent.target.interactive) continue;
+        const m = Mat4.fromTRS(ent.pos, ent.rotX, ent.rotY, ent.rotZ, ent.scale, ent.scale, ent.scale);
+        const inv = Mat4.invert(m);
+        if (!inv) continue;
+
+        const ro = Mat4.transformPoint(inv, near);
+        const rd = Mat4.transformDir(inv, [dx, dy, dz]);
+
+        if (Math.abs(rd[1]) < 1e-5) continue;
+        const t = -ro[1] / rd[1];
+        if (t <= 0) continue;
+
+        const hx = ro[0] + rd[0] * t;
+        const hz = ro[2] + rd[2] * t;
+        if (Math.abs(hx) <= 0.49 && Math.abs(hz) <= 0.71) {
+          const wp = Mat4.transformPoint(m, [hx, 0, hz]);
+          const dist = Math.hypot(wp[0] - near[0], wp[1] - near[1], wp[2] - near[2]);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = {
+              hitId: ent.id,
+              selectable: !!ent.target.selectable,
+              ...ent.target.hitAction
+            };
+          }
+        }
+      }
+
+      return best;
+    }
+
+    hitTestCup(clientX, clientY) {
+      if (!this.cupHits || this.cupHits.length === 0) return null;
+      const rect = this.canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
+      const near = Mat4.transformPoint(this.invVpMat, [ndcX, ndcY, -1]);
+      const far = Mat4.transformPoint(this.invVpMat, [ndcX, ndcY, 1]);
+      let dx = far[0] - near[0], dy = far[1] - near[1], dz = far[2] - near[2];
+      const len = Math.hypot(dx, dy, dz) || 1;
+      dx /= len; dy /= len; dz /= len;
+
+      for (const cup of this.cupHits) {
+        const vx = cup.pos[0] - near[0], vy = cup.pos[1] - near[1], vz = cup.pos[2] - near[2];
+        const t = vx * dx + vy * dy + vz * dz;
+        if (t <= 0) continue;
+        const cx = near[0] + dx * t - cup.pos[0];
+        const cy = near[1] + dy * t - cup.pos[1];
+        const cz = near[2] + dz * t - cup.pos[2];
+        if (Math.hypot(cx, cy, cz) <= 0.44) {
+          return { kind: 'SIP_DRINK', hitId: '__self_drink', selectable: true };
+        }
+      }
+      return null;
+    }
+
+    // --- Frame Update & Rendering ---
+    startLoop() {
+      const tick = (now) => {
+        const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTs) / 1000));
+        this.lastFrameTs = now;
+        this.time += dt;
+        this.update(dt);
+        this.render();
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
+    }
+
+    update(dt) {
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const cw = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
+      const ch = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
+      if (this.canvas.width !== cw || this.canvas.height !== ch) {
+        this.canvas.width = cw;
+        this.canvas.height = ch;
+        this.cachedRect = this.canvas.getBoundingClientRect();
+      } else if (++this.rectFrameAge >= 30) {
+        this.rectFrameAge = 0;
+        this.cachedRect = this.canvas.getBoundingClientRect();
+      }
+
+      const aspect = cw / ch;
+      const mobileZoom = aspect < 1.0 ? 1.0 / Math.max(0.54, aspect * 0.92) : 1.0;
+
+      this.camParallax[0] = damp(this.camParallax[0], this.mouseNDC[0] * 0.24, 5, dt);
+      this.camParallax[1] = damp(this.camParallax[1], this.mouseNDC[1] * 0.14, 5, dt);
+      this.camShake = Math.max(0, this.camShake - dt * 0.85);
+      const shakeX = (Math.random() - 0.5) * this.camShake * 0.24;
+      const shakeY = (Math.random() - 0.5) * this.camShake * 0.18;
+
+      let baseEye, baseTarget;
+      if (this.cameraMode === 'overhead') {
+        baseEye = [0, 12.8 * mobileZoom * this.zoomScale, 3.8 * mobileZoom * this.zoomScale];
+        baseTarget = [0, 0, 0.15];
+      } else if (this.cameraMode === 'room') {
+        baseEye = [0, 5.1 * mobileZoom * this.zoomScale, 11.2 * mobileZoom * this.zoomScale];
+        baseTarget = [0, 0.55, 0.0];
+      } else {
+        baseEye = [0, 6.7 * mobileZoom * this.zoomScale, 9.0 * mobileZoom * this.zoomScale];
+        baseTarget = [0, 0.08, 0.92];
+      }
+
+      this.camEye[0] = damp(this.camEye[0], baseEye[0] + this.camParallax[0], 5.5, dt) + shakeX;
+      this.camEye[1] = damp(this.camEye[1], baseEye[1] + this.camParallax[1], 5.5, dt) + shakeY;
+      this.camEye[2] = damp(this.camEye[2], baseEye[2], 5.5, dt);
+      this.camTarget[1] = damp(this.camTarget[1], baseTarget[1], 5.5, dt);
+      this.camTarget[2] = damp(this.camTarget[2], baseTarget[2], 5.5, dt);
+
+      const proj = Mat4.perspective((44 * Math.PI) / 180, aspect, 0.4, 90);
+      const view = Mat4.lookAt(this.camEye, this.camTarget, [0, 1, 0]);
+      this.vpMat = Mat4.multiply(proj, view);
+      this.invVpMat = Mat4.invert(this.vpMat) || Mat4.create();
+
+      const activeFlights = new Map();
+      for (let i = this.flights.length - 1; i >= 0; i--) {
+        const f = this.flights[i];
+        f.elapsed += dt;
+        if (f.elapsed >= f.delay + f.duration) {
+          this.flights.splice(i, 1);
+        } else {
+          activeFlights.set(f.id, f);
+        }
+      }
+
+      for (const [id, ent] of this.entities) {
+        const t = ent.target;
+        const isHovered = this.hoveredId === id && t.selectable;
+        const hoverLift = isHovered ? 0.24 : 0;
+        const hoverScale = isHovered ? t.scale * 1.07 : t.scale;
+
+        const flight = activeFlights.get(id);
+        if (flight) {
+          if (flight.elapsed < flight.delay) {
+            ent.pos[0] = flight.from[0];
+            ent.pos[1] = flight.from[1];
+            ent.pos[2] = flight.from[2];
+          } else {
+            const p = Math.min(1, (flight.elapsed - flight.delay) / flight.duration);
+            const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+            ent.pos[0] = flight.from[0] + (t.pos[0] - flight.from[0]) * ease;
+            ent.pos[2] = flight.from[2] + (t.pos[2] - flight.from[2]) * ease;
+            const arc = Math.sin(p * Math.PI) * flight.arcHeight;
+            ent.pos[1] = flight.from[1] + (t.pos[1] - flight.from[1]) * ease + arc;
+            ent.rotY = t.rotY + Math.sin(p * Math.PI) * flight.spinY;
+            ent.rotX = damp(ent.rotX, t.rotX - Math.sin(p * Math.PI) * 0.24, 7.5, dt);
+            ent.rotZ = damp(ent.rotZ, t.rotZ, 6.2, dt);
+          }
+        } else {
+          ent.pos[0] = damp(ent.pos[0], t.pos[0], 6.0, dt);
+          ent.pos[2] = damp(ent.pos[2], t.pos[2], 6.0, dt);
+          ent.rotX = damp(ent.rotX, t.rotX + (isHovered ? 0.16 : 0), 6.8, dt);
+          ent.rotY = dampAngle(ent.rotY, t.rotY, 6.4, dt);
+          ent.rotZ = damp(ent.rotZ, t.rotZ, 5.4, dt);
+
+          const flipBump = Math.abs(Math.sin(ent.rotZ)) * 0.50;
+          ent.pos[1] = damp(ent.pos[1], t.pos[1] + hoverLift + flipBump, 6.2, dt);
+        }
+        ent.scale = damp(ent.scale, hoverScale, 8.0, dt);
+      }
+
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const pt = this.particles[i];
+        pt.age += dt;
+        if (pt.age >= pt.life) {
+          this.particles.splice(i, 1);
+          continue;
+        }
+        pt.vel[1] -= 9.5 * dt;
+        pt.pos[0] += pt.vel[0] * dt;
+        pt.pos[1] = Math.max(0.03, pt.pos[1] + pt.vel[1] * dt);
+        pt.pos[2] += pt.vel[2] * dt;
+      }
+
+      for (let i = this.rings.length - 1; i >= 0; i--) {
+        const rg = this.rings[i];
+        rg.age += dt;
+        if (rg.age >= rg.duration) this.rings.splice(i, 1);
+      }
+
+      for (const [pid, rem] of this.sipTimers) {
+        const next = rem - dt * 1.15;
+        if (next <= 0) this.sipTimers.delete(pid);
+        else this.sipTimers.set(pid, next);
+      }
+    }
+
+    render() {
+      if (this.useWebGL) {
+        this.renderWebGL();
+      } else {
+        this.renderFallback2D();
+      }
+      if (this.callbacks.onFrame) {
+        this.callbacks.onFrame();
+      }
+    }
+
+    getVenueIndex() {
+      const v = this.gameState && this.gameState.settings ? this.gameState.settings.venue : 'ahwa';
+      if (v === 'cafe') return 1.0;
+      if (v === 'room') return 2.0;
+      return 0.0;
+    }
+
+    renderWebGL() {
+      const gl = this.gl;
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      const venueIdx = this.getVenueIndex();
+
+      gl.clearColor(venueIdx < 0.5 ? 0.05 : 0.02, 0.035, venueIdx < 0.5 ? 0.03 : 0.11, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.CULL_FACE);
+
+      // 1. Draw Living 3D Venue + Tabletop (no chairs, no fake chandelier)
+      gl.useProgram(this.worldProg);
+      const { uVP, uModel, uCamPos: uCam, uTime, uVenue, uMode, uSkrewPulse, uActiveAngle: uActiveAng, uHasActive } = this.worldLoc.u;
+
+      gl.uniformMatrix4fv(uVP, false, this.vpMat);
+      gl.uniform3fv(uCam, this.camEye);
+      gl.uniform1f(uTime, this.time);
+      gl.uniform1f(uVenue, venueIdx);
+
+      const st = this.gameState;
+      const skrewActive = st && st.skrewCallerId ? 1.0 : 0.0;
+      let activeAngle = 0;
+      let hasActive = 0;
+      if (st && st.activePlayerId && !['INITIAL_PEEK', 'MULTIPLIER_VOTE', 'ROUND_END', 'MATCH_END'].includes(st.phase)) {
+        const players = st.players;
+        const youIdx = Math.max(0, players.findIndex((p) => p.id === this.youId));
+        const actIdx = players.findIndex((p) => p.id === st.activePlayerId);
+        if (actIdx >= 0) {
+          const rel = (actIdx - youIdx + players.length) % players.length;
+          activeAngle = Math.PI / 2 + (rel / players.length) * Math.PI * 2;
+          hasActive = 1.0;
+        }
+      }
+      gl.uniform1f(uSkrewPulse, skrewActive);
+      gl.uniform1f(uActiveAng, activeAngle);
+      gl.uniform1f(uHasActive, hasActive);
+
+      const drawWorld = (mesh, mode, modelMat) => {
+        gl.uniformMatrix4fv(uModel, false, modelMat || Mat4.create());
+        gl.uniform1f(uMode, mode);
+        this.bindMeshAttributes(this.worldLoc, mesh);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.idxBuf);
+        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+      };
+
+      // Floor, Rug (in Room/Cafe), Walls
+      drawWorld(this.floorMesh, 3.0);
+      if (venueIdx >= 1.5) {
+        drawWorld(this.rugMesh, 4.0);
+      }
+      drawWorld(this.wallMesh, 5.0);
+
+      // Table Pedestal Base
+      drawWorld(this.pedestalColMesh, 1.0, Mat4.fromTRS([0, -1.12, 0], 0, 0, 0, 1, 1, 1));
+      drawWorld(this.pedestalCapMesh, 1.0, Mat4.fromTRS([0, -0.22, 0], 0, 0, 0, 1, 1, 1));
+      drawWorld(this.pedestalFootMesh, 1.0, Mat4.fromTRS([0, -2.1, 0], 0, 0, 0, 1, 1, 1));
+      drawWorld(this.pedestalFootMesh, 1.0, Mat4.fromTRS([0, -2.1, 0], 0, Math.PI / 2, 0, 1, 1, 1));
+      drawWorld(this.pedestalColMesh, 2.0, Mat4.fromTRS([0, -1.96, 0], 0, 0, 0, 1.25, 0.12, 1.25));
+
+      // Venue-specific Living 3D Environment Props (proportional real-world scale + furniture + shisha + TV + speakers + bar)
+      const drawChair = (cx, cyBottom, cz, yaw, hasFabricSeat) => {
+        const c = Math.cos(yaw), s = Math.sin(yaw);
+        const seatY = cyBottom + 1.25;
+        drawWorld(this.chairSeatMesh, hasFabricSeat ? 9.0 : 1.0, Mat4.fromTRS([cx, seatY + 0.08, cz], 0, yaw, 0, 1, 1, 1));
+        drawWorld(this.chairBackMesh, hasFabricSeat ? 9.0 : 1.0, Mat4.fromTRS([cx - s * 0.86, seatY + 0.92, cz - c * 0.86], 0, yaw, 0, 1, 1, 1));
+        [[-0.78, -0.78], [0.78, -0.78], [-0.78, 0.78], [0.78, 0.78]].forEach(([lx, lz]) => {
+          const wx = cx + lx * c + lz * s;
+          const wz = cz - lx * s + lz * c;
+          drawWorld(this.chairLegMesh, 1.0, Mat4.fromTRS([wx, cyBottom + 0.625, wz], 0, 0, 0, 1, 1, 1));
+        });
+      };
+
+      const drawCafeSet = (tx, tz, propStyle) => {
+        drawWorld(this.sideTableFootMesh, 2.0, Mat4.fromTRS([tx, -2.19, tz], 0, 0.3, 0, 1, 1, 1));
+        drawWorld(this.sideTableFootMesh, 2.0, Mat4.fromTRS([tx, -2.19, tz], 0, 0.3 + Math.PI / 2, 0, 1, 1, 1));
+        drawWorld(this.sideTableLegMesh, 2.0, Mat4.fromTRS([tx, -2.25 + 1.025, tz], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.sideTableTopMesh, venueIdx < 0.5 ? 2.0 : 1.0, Mat4.fromTRS([tx, -0.13, tz], 0, 0, 0, 1, 1, 1));
+        drawChair(tx - 2.45, -2.25, tz + 0.35, 1.40, venueIdx >= 0.5);
+        drawChair(tx + 2.45, -2.25, tz - 0.35, -1.72, venueIdx >= 0.5);
+        if (propStyle === 'ahwa') {
+          // Tavla / Backgammon box + domino tiles + brass tea tray & glasses
+          drawWorld(this.tavlaBoxMesh, 1.0, Mat4.fromTRS([tx + 0.25, 0.0, tz + 0.22], 0, 0.25, 0, 1, 1, 1));
+          drawWorld(this.dominoMesh, 7.0, Mat4.fromTRS([tx - 0.55, -0.02, tz - 0.35], 0, 0.45, 0, 1, 1, 1));
+          drawWorld(this.dominoMesh, 7.0, Mat4.fromTRS([tx - 0.25, -0.02, tz - 0.55], 0, -0.85, 0, 1, 1, 1));
+          drawWorld(this.trayMesh, 2.0, Mat4.fromTRS([tx - 0.58, -0.03, tz + 0.36], 0, 0, 0, 0.72, 1, 0.72));
+          drawWorld(this.cupMesh, 6.0, Mat4.fromTRS([tx - 0.70, 0.20, tz + 0.30], 0, 0, 0, 0.9, 0.9, 0.9));
+          drawWorld(this.cupMesh, 6.0, Mat4.fromTRS([tx - 0.42, 0.20, tz + 0.46], 0, 0, 0, 0.9, 0.9, 0.9));
+        } else if (propStyle === 'cafe') {
+          drawWorld(this.saucerMesh, 7.0, Mat4.fromTRS([tx - 0.45, -0.04, tz + 0.2], 0, 0, 0, 1, 1, 1));
+          drawWorld(this.cupMesh, 7.0, Mat4.fromTRS([tx - 0.45, 0.19, tz + 0.2], 0, 0, 0, 1, 1, 1));
+          drawWorld(this.saucerMesh, 7.0, Mat4.fromTRS([tx + 0.48, -0.04, tz - 0.22], 0, 0, 0, 1, 1, 1));
+          drawWorld(this.cupTallMesh, 7.0, Mat4.fromTRS([tx + 0.48, 0.25, tz - 0.22], 0, 0, 0, 1, 1, 1));
+        }
+      };
+
+      const drawShisha = (sx, sz, hoseDir) => {
+        drawWorld(this.shishaBaseMesh, 7.0, Mat4.fromTRS([sx, -2.25 + 0.46, sz], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.shishaStemMesh, 2.0, Mat4.fromTRS([sx, -1.33 + 0.875, sz], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.saucerMesh, 2.0, Mat4.fromTRS([sx, 0.16, sz], 0, 0, 0, 1.5, 1, 1.5));
+        drawWorld(this.shishaHeadMesh, 9.0, Mat4.fromTRS([sx, 0.57, sz], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.shishaEmberMesh, 6.0, Mat4.fromTRS([sx, 0.76, sz], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.shishaHoseMesh, 9.0, Mat4.fromTRS([sx + hoseDir * 0.95, -0.45, sz], 0, 0, hoseDir * 1.18, 1, 1, 1));
+      };
+
+      const drawSpeakers = (lx, rx, y, z, rotOffset, scale) => {
+        [lx, rx].forEach((sx, i) => {
+          const ry = i === 0 ? rotOffset : -rotOffset;
+          drawWorld(this.speakerBoxMesh, venueIdx < 0.5 ? 1.0 : 9.0, Mat4.fromTRS([sx, y, z], 0, ry, 0, scale, scale, scale));
+          drawWorld(this.speakerConeMesh, 2.0, Mat4.fromTRS([sx + Math.sin(ry) * 0.42, y - 0.42 * scale, z + Math.cos(ry) * 0.42], Math.PI / 2, ry, 0, scale, 1, scale));
+          drawWorld(this.speakerConeMesh, 2.0, Mat4.fromTRS([sx + Math.sin(ry) * 0.42, y + 0.48 * scale, z + Math.cos(ry) * 0.42], Math.PI / 2, ry, 0, scale * 0.65, 1, scale * 0.65));
+        });
+      };
+
+      if (venueIdx < 0.5) {
+        // قهوة بلدي مصري: 4 ترابيزات وكراسي بمقاس طبيعي + طاولة ودومينو + نصبة شاي نحاس + شيش بخرطوم + شاشة وسماعات + فوانيس
+        drawCafeSet(-9.4, -5.8, 'ahwa');
+        drawCafeSet(9.4, -5.6, 'ahwa');
+        drawCafeSet(-10.2, 2.4, 'ahwa');
+        drawCafeSet(10.2, 2.2, 'ahwa');
+        drawShisha(-6.7, -5.5, -1);
+        drawShisha(6.7, -5.3, 1);
+
+        // Tea Waiter Counter (نصبة الشاي) on back-left
+        drawWorld(this.furnitureBoxMesh, 1.0, Mat4.fromTRS([0, -1.55, -12.6], 0, 0, 0, 1.65, 1.05, 0.9));
+        drawWorld(this.teaKettleMesh, 2.0, Mat4.fromTRS([-1.6, -0.46, -12.5], 0, 0, 0, 1.2, 1.2, 1.2));
+        drawWorld(this.trayMesh, 2.0, Mat4.fromTRS([1.3, -0.78, -12.5], 0, 0, 0, 1.15, 1, 1.15));
+        drawWorld(this.cupMesh, 6.0, Mat4.fromTRS([1.05, -0.55, -12.5], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.cupMesh, 6.0, Mat4.fromTRS([1.55, -0.55, -12.4], 0, 0, 0, 1, 1, 1));
+
+        // Mounted TV Box + Flanking Dual-Cone Speakers on Center Back Wall
+        drawWorld(this.tvBoxMesh, 1.0, Mat4.fromTRS([0, 3.25, -14.12], 0, 0, 0, 1, 1, 1));
+        drawSpeakers(-3.95, 3.95, 3.25, -13.95, 0.14, 1.0);
+
+        for (let w = 0; w < 8; w++) {
+          const wa = (w / 8) * Math.PI * 2;
+          const sway = Math.sin(this.time * 1.8 + w) * 0.08;
+          drawWorld(this.lanternMesh, 6.0, Mat4.fromTRS([Math.cos(wa) * 14.3, 2.6, Math.sin(wa) * 14.3], sway, 0, 0, 1, 1, 1));
+        }
+      } else if (venueIdx < 1.5) {
+        // كافيه عصري: بار إسبريسو متكامل + ماكينة قهوة + مطحنة + ترابيزات وكراسي مودرن بمقاس طبيعي + شاشة وسماعات
+        drawWorld(this.furnitureBoxMesh, 1.0, Mat4.fromTRS([0, -1.50, -12.4], 0, 0, 0, 2.15, 1.12, 0.95));
+        drawWorld(this.espressoMachineMesh, 2.0, Mat4.fromTRS([-2.2, -0.05, -12.3], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.teaKettleMesh, 7.0, Mat4.fromTRS([0.2, -0.35, -12.3], 0, 0, 0, 0.95, 1.1, 0.95));
+        drawWorld(this.cupMesh, 7.0, Mat4.fromTRS([2.1, -0.50, -12.3], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.cupMesh, 7.0, Mat4.fromTRS([2.7, -0.50, -12.3], 0, 0, 0, 1, 1, 1));
+
+        drawCafeSet(-9.4, -5.8, 'cafe');
+        drawCafeSet(9.4, -5.8, 'cafe');
+        drawCafeSet(-10.2, 2.0, 'cafe');
+        drawCafeSet(10.2, 2.0, 'cafe');
+
+        drawWorld(this.tvBoxMesh, 1.0, Mat4.fromTRS([0, 3.25, -14.12], 0, 0, 0, 1, 1, 1));
+        drawSpeakers(-3.95, 3.95, 3.25, -13.95, 0.14, 0.92);
+      } else {
+        // غرفة صاحبي: كنبة كاملة بوسائد + ترابيزة قهوة عليها كانزات وسناكس + شاشة وسماعات + مكتبة + أباجورة + ساعة حائط
+        // Couch + pillows on back-left
+        drawWorld(this.furnitureBoxMesh, 9.0, Mat4.fromTRS([-7.2, -1.55, -8.8], 0, 0.45, 0, 1.75, 0.95, 1.25));
+        drawWorld(this.furnitureBoxMesh, 9.0, Mat4.fromTRS([-7.7, -0.55, -9.6], 0, 0.45, 0, 1.75, 0.85, 0.38));
+        drawWorld(this.pillowMesh, 6.0, Mat4.fromTRS([-8.4, -0.55, -8.3], 0.15, 0.72, 0.1, 1, 1, 1));
+        drawWorld(this.pillowMesh, 2.0, Mat4.fromTRS([-5.9, -0.55, -9.3], 0.15, 0.22, -0.1, 1, 1, 1));
+
+        // Media console + Smart TV + Dual Stereo Speakers on center wall
+        drawWorld(this.furnitureBoxMesh, 1.0, Mat4.fromTRS([0, -1.62, -13.0], 0, 0, 0, 1.85, 0.9, 0.8));
+        drawWorld(this.tvBoxMesh, 1.0, Mat4.fromTRS([0, 3.25, -14.12], 0, 0, 0, 1.06, 1.06, 1));
+        drawSpeakers(-4.2, 4.2, 3.15, -13.9, 0.16, 0.95);
+
+        // Side Coffee Table with Soda Cans & Snack Bowl (بمقاس طبيعي)
+        drawCafeSet(9.2, -5.6, 'none');
+        drawWorld(this.snackBowlMesh, 6.0, Mat4.fromTRS([9.2, 0.08, -5.6], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.sodaCanMesh, 7.0, Mat4.fromTRS([8.35, 0.16, -5.2], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.sodaCanMesh, 9.0, Mat4.fromTRS([10.0, 0.16, -6.0], 0, 0, 0, 1, 1, 1));
+
+        // Bookshelf & Tall Standing Floor Lamp
+        drawWorld(this.furnitureBoxMesh, 1.0, Mat4.fromTRS([10.5, -0.55, 1.8], 0, -1.3, 0, 1.25, 2.4, 0.75));
+        drawWorld(this.lampPoleMesh, 2.0, Mat4.fromTRS([7.6, 0.35, -9.2], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.lampShadeMesh, 6.0, Mat4.fromTRS([7.6, 2.9, -9.2], 0, 0, 0, 1, 1, 1));
+
+        // Live Ticking Wall Clock above right-back side
+        drawWorld(this.clockFaceMesh, 7.0, Mat4.fromTRS([6.2, 3.4, -14.08], Math.PI / 2, 0, 0, 1, 1, 1));
+        drawWorld(this.clockHandMesh, 2.0, Mat4.fromTRS([6.2, 3.4, -13.96], 0, 0, -this.time * 0.45, 1, 1, 0.8));
+      }
+
+      // Tabletop (Felt, Brass Trim, Wood Rail)
+      drawWorld(this.feltMesh, 0.0);
+      drawWorld(this.brassMesh, 2.0);
+      drawWorld(this.woodMesh, 1.0);
+
+      // 2. Contact Shadows & Shockwaves
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.disable(gl.CULL_FACE);
+
+      gl.useProgram(this.shadowProg);
+      const { uVP: sVP, uModel: sModel, uColor: sColor, uMode: sMode, aPos: sPosLoc } = this.shadowLoc;
+      gl.uniformMatrix4fv(sVP, false, this.vpMat);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.shadowBuf);
+      gl.enableVertexAttribArray(sPosLoc);
+      gl.vertexAttribPointer(sPosLoc, 2, gl.FLOAT, false, 0, 0);
+
+      gl.uniform1f(sMode, 0.0);
+      for (const [, ent] of this.entities) {
+        const h = Math.max(0, ent.pos[1]);
+        const sx = (0.52 + h * 0.14) * ent.scale;
+        const sz = (0.74 + h * 0.16) * ent.scale;
+        const ox = -h * 0.10;
+        const oz = -h * 0.12;
+        const alpha = Math.max(0.14, 0.48 - h * 0.14);
+        const sm = Mat4.fromTRS([ent.pos[0] + ox, 0.008, ent.pos[2] + oz], 0, ent.rotY, 0, sx, 1, sz);
+        gl.uniformMatrix4fv(sModel, false, sm);
+        gl.uniform4f(sColor, 0, 0, 0, alpha);
+        gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+      }
+
+      gl.uniform1f(sMode, 1.0);
+      for (const rg of this.rings) {
+        const p = rg.age / rg.duration;
+        const scale = 0.4 + p * rg.maxScale;
+        const alpha = (1 - p) * 0.85;
+        const rm = Mat4.fromTRS([rg.pos[0], 0.016, rg.pos[2]], 0, 0, 0, scale, 1, scale);
+        gl.uniformMatrix4fv(sModel, false, rm);
+        gl.uniform4f(sColor, rg.color[0], rg.color[1], rg.color[2], alpha);
+        gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+      }
+
+      // 3. Draw True Rounded 3D Cards
+      gl.depthMask(true);
+      gl.enable(gl.CULL_FACE);
+
+      gl.useProgram(this.cardProg);
+      const { uVP: cVP, uModel: cModel, uCamPos: cCam, uTime: cTime, uHighlight: cHighlight, uUseTex: cUseTex, uSolidColor: cSolid, uTex: cTex } = this.cardLoc.u;
+
+      gl.uniform1i(cTex, 0);
+      gl.uniformMatrix4fv(cVP, false, this.vpMat);
+      gl.uniform3fv(cCam, this.camEye);
+      gl.uniform1f(cTime, this.time);
+
+      for (const [id, ent] of this.entities) {
+        const model = Mat4.fromTRS(ent.pos, ent.rotX, ent.rotY, ent.rotZ, ent.scale, ent.scale, ent.scale);
+        gl.uniformMatrix4fv(cModel, false, model);
+
+        let hi = ent.target.highlight || 0;
+        if (this.hoveredId === id && ent.target.selectable) hi = Math.max(hi, 1);
+        gl.uniform1f(cHighlight, hi);
+
+        gl.uniform1f(cUseTex, 0.0);
+        gl.uniform4f(cSolid, 0.93, 0.89, 0.82, 1.0);
+        this.bindMeshAttributes(this.cardLoc, this.cardSlab.edgeMesh);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.cardSlab.edgeMesh.idxBuf);
+        gl.drawElements(gl.TRIANGLES, this.cardSlab.edgeMesh.count, gl.UNSIGNED_SHORT, 0);
+
+        gl.uniform1f(cUseTex, 1.0);
+        gl.uniform4f(cSolid, 1, 1, 1, 1);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.backTexture);
+        this.bindMeshAttributes(this.cardLoc, this.cardSlab.backMesh);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.cardSlab.backMesh.idxBuf);
+        gl.drawElements(gl.TRIANGLES, this.cardSlab.backMesh.count, gl.UNSIGNED_SHORT, 0);
+
+        const faceTex = ent.card ? this.getCardFaceTexture(ent.card) : this.backTexture;
+        gl.bindTexture(gl.TEXTURE_2D, faceTex);
+        this.bindMeshAttributes(this.cardLoc, this.cardSlab.faceMesh);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.cardSlab.faceMesh.idxBuf);
+        gl.drawElements(gl.TRIANGLES, this.cardSlab.faceMesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+
+      // 4. Player Drink Cups around the Main Table Rim (with custom drink liquid colors, sips level & sip animation!)
+      this.cupHits = [];
+      gl.disable(gl.CULL_FACE);
+      gl.uniform1f(cUseTex, 0.0);
+      gl.uniform1f(cHighlight, 0.0);
+
+      const parseHexRgb = (hex) => {
+        const clean = String(hex || '#c25e1a').replace('#', '');
+        if (clean.length !== 6) return [0.76, 0.37, 0.10];
+        return [
+          parseInt(clean.slice(0, 2), 16) / 255,
+          parseInt(clean.slice(2, 4), 16) / 255,
+          parseInt(clean.slice(4, 6), 16) / 255
+        ];
+      };
+
+      const drawCupPart = (mesh, pos, rotX, rotY, rotZ, sx, sy, sz, col, hi = 0) => {
+        gl.uniformMatrix4fv(cModel, false, Mat4.fromTRS(pos, rotX, rotY, rotZ, sx, sy, sz));
+        gl.uniform1f(cHighlight, hi);
+        gl.uniform4f(cSolid, col[0], col[1], col[2], col[3]);
+        this.bindMeshAttributes(this.cardLoc, mesh);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.idxBuf);
+        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+      };
+
+      if (st && st.players) {
+        const players = st.players;
+        const youIdx = Math.max(0, players.findIndex((p) => p.id === this.youId));
+        players.forEach((p, idx) => {
+          const rel = (idx - youIdx + players.length) % players.length;
+          const baseAng = Math.PI / 2 + (rel / players.length) * Math.PI * 2;
+          const cupAng = baseAng + (rel === 0 ? -0.34 : 0.30);
+          const isSelf = p.id === this.youId;
+          const sipRem = this.sipTimers.get(p.id) || 0;
+          const sipPulse = Math.sin(sipRem * Math.PI);
+          const rCup = 4.65 + (isSelf ? sipPulse * 0.45 : -sipPulse * 0.25);
+          const cx = rCup * Math.cos(cupAng);
+          const cz = rCup * Math.sin(cupAng);
+          const cy = 0.02 + sipPulse * 1.10;
+          const tilt = isSelf ? -sipPulse * 0.38 : sipPulse * 0.32;
+
+          const sips = typeof p.drinkSips === 'number' ? p.drinkSips : 5;
+          const fillRatio = Math.max(0.08, sips / 5);
+          const rgb = parseHexRgb(p.drinkColor);
+          const isIced = p.drinkStyle === 'iced';
+          const isMug = p.drinkStyle === 'mug';
+          const hiCup = isSelf && this.hoveredId === '__self_drink' ? 1.0 : 0.0;
+
+          if (isSelf) {
+            this.cupHits.push({ pos: [cx, cy + 0.18, cz] });
+          }
+
+          // Coaster / Saucer sits flat on table
+          drawCupPart(this.saucerMesh, [4.65 * Math.cos(cupAng), 0.025, 4.65 * Math.sin(cupAng)], 0, 0, 0, 1.15, 1.0, 1.15, isIced ? [0.76, 0.56, 0.25, 1] : [0.92, 0.89, 0.82, 1]);
+
+          // Drink liquid scaled dynamically by remaining sips
+          const liqBase = cy + (isIced ? 0.04 : 0.03);
+          const liqMaxH = isIced ? 0.52 : 0.36;
+          const liqScaleY = (liqMaxH * fillRatio) / 0.38;
+          drawCupPart(this.cupLiquidMesh, [cx, liqBase + (liqMaxH * fillRatio) * 0.5, cz], tilt, cupAng, 0, 1.0, liqScaleY, 1.0, [rgb[0], rgb[1], rgb[2], 0.94], hiCup);
+
+          // Cup shell (clear tinted glass vs ceramic porcelain mug)
+          const wallMesh = isIced ? this.cupTallMesh : this.cupMesh;
+          const wallCenterY = cy + (isIced ? 0.30 : 0.22);
+          const wallCol = isMug ? [0.95, 0.93, 0.88, 0.90] : [0.84, 0.92, 0.97, 0.34];
+          drawCupPart(wallMesh, [cx, wallCenterY, cz], tilt, cupAng, 0, 1.04, 1.0, 1.04, wallCol, hiCup);
+
+          if (isMug) {
+            drawCupPart(this.cupHandleMesh, [cx + Math.cos(cupAng + Math.PI / 2) * 0.22, wallCenterY, cz + Math.sin(cupAng + Math.PI / 2) * 0.22], tilt, cupAng, 0, 1, 1, 1, [0.92, 0.89, 0.83, 1], hiCup);
+          }
+          if (isIced) {
+            drawCupPart(this.strawMesh, [cx + 0.05, wallCenterY + 0.22, cz], tilt + 0.18, cupAng, 0.14, 1, 1, 1, [0.98, 0.82, 0.28, 1]);
+          }
+        });
+      }
+
+      // 4b. Framed Wall Pictures & Live Venue Screens (صور حائط + شاشات عرض مرسومة في كل مكان)
+      gl.uniform1f(cHighlight, 0.0);
+      const drawWallPicture = (texKey, pos, rotY, w, h, hasFrame = true) => {
+        const tex = this.getVenueArtTexture(texKey);
+        if (!tex) return;
+        if (hasFrame) {
+          gl.uniform1f(cUseTex, 0.0);
+          gl.uniform4f(cSolid, 0.58, 0.40, 0.12, 1.0);
+          gl.uniformMatrix4fv(cModel, false, Mat4.fromTRS(pos, 0, rotY, 0, w * 1.04, h * 1.04, 1.0));
+          this.bindMeshAttributes(this.cardLoc, this.wallFrameMesh);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.wallFrameMesh.idxBuf);
+          gl.drawElements(gl.TRIANGLES, this.wallFrameMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+        const fwd = [Math.sin(rotY) * 0.09, 0, Math.cos(rotY) * 0.09];
+        gl.uniform1f(cUseTex, 1.0);
+        gl.uniform4f(cSolid, 1, 1, 1, 1);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.uniformMatrix4fv(cModel, false, Mat4.fromTRS([pos[0] + fwd[0], pos[1], pos[2] + fwd[2]], 0, rotY, 0, w, h, 1));
+        this.bindMeshAttributes(this.cardLoc, this.wallPicPlaneMesh);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.wallPicPlaneMesh.idxBuf);
+        gl.drawElements(gl.TRIANGLES, this.wallPicPlaneMesh.count, gl.UNSIGNED_SHORT, 0);
+      };
+
+      if (venueIdx < 0.5) {
+        drawWallPicture('ahwa_tv', [0, 3.25, -13.99], 0, 5.0, 2.75, false);
+        drawWallPicture('ahwa_portrait', [-9.92, 2.95, -9.92], Math.PI / 4, 3.55, 3.55, true);
+        drawWallPicture('ahwa_sign', [9.92, 2.95, -9.92], -Math.PI / 4, 3.75, 3.25, true);
+      } else if (venueIdx < 1.5) {
+        drawWallPicture('cafe_tv', [0, 3.25, -13.99], 0, 5.0, 2.75, false);
+        drawWallPicture('cafe_menu', [-9.92, 2.95, -9.92], Math.PI / 4, 3.6, 3.6, true);
+        drawWallPicture('cafe_art', [9.92, 2.95, -9.92], -Math.PI / 4, 3.6, 3.3, true);
+      } else {
+        drawWallPicture('room_tv', [0, 3.25, -13.98], 0, 5.3, 2.95, false);
+        drawWallPicture('room_photos', [-9.92, 2.95, -9.92], Math.PI / 4, 3.75, 3.5, true);
+        drawWallPicture('room_poster', [9.92, 2.95, -9.92], -Math.PI / 4, 3.3, 3.75, true);
+      }
+
+      // 5. Draw 3D Burst Particles + Rising Tea Steam & Shisha Smoke Wisps
+      gl.uniform1f(cUseTex, 0.0);
+      gl.uniform1f(cHighlight, 0.0);
+      for (const pt of this.particles) {
+        const pAlpha = 1 - pt.age / pt.life;
+        const pm = Mat4.fromTRS(pt.pos, pt.age * 7, pt.age * 5, pt.age * 9, pt.size, pt.size, pt.size);
+        gl.uniformMatrix4fv(cModel, false, pm);
+        gl.uniform4f(cSolid, pt.color[0], pt.color[1], pt.color[2], pAlpha);
+        this.bindMeshAttributes(this.cardLoc, this.cardSlab.backMesh);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.cardSlab.backMesh.idxBuf);
+        gl.drawElements(gl.TRIANGLES, this.cardSlab.backMesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+
+      if (venueIdx < 1.5) {
+        for (const sm of this.steamMotes) {
+          if (sm.kind === 'shisha' && venueIdx >= 0.5) continue;
+          const t = ((this.time * sm.speed + sm.phase) % 2.8) / 2.8;
+          let sx, sy, sz, alpha;
+          if (sm.kind === 'shisha') {
+            sx = (sm.side < 0 ? -6.7 : 6.7) + Math.sin(this.time * 1.4 + sm.phase) * 0.25 + sm.drift * t;
+            sy = 0.85 + t * 2.5;
+            sz = (sm.side < 0 ? -5.5 : -5.3) + Math.cos(this.time * 1.2 + sm.phase) * 0.2;
+            alpha = (1 - t) * 0.34;
+          } else {
+            sx = sm.side * 3.8 + Math.sin(this.time * 2 + sm.phase) * 0.08 + sm.drift * t;
+            sy = 0.44 + t * 0.90;
+            sz = -2.6 + Math.cos(this.time * 1.5 + sm.phase) * 0.06;
+            alpha = (1 - t) * 0.30;
+          }
+          const mm = Mat4.fromTRS([sx, sy, sz], t * 3, this.time, 0, sm.size, sm.size, sm.size);
+          gl.uniformMatrix4fv(cModel, false, mm);
+          gl.uniform4f(cSolid, 0.96, 0.96, 0.98, alpha);
+          this.bindMeshAttributes(this.cardLoc, this.cardSlab.backMesh);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.cardSlab.backMesh.idxBuf);
+          gl.drawElements(gl.TRIANGLES, this.cardSlab.backMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+
+      gl.disable(gl.BLEND);
+    }
+
+    bindMeshAttributes(locInfo, mesh) {
+      const gl = this.gl;
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.posBuf);
+      gl.enableVertexAttribArray(locInfo.aPos);
+      gl.vertexAttribPointer(locInfo.aPos, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normBuf);
+      gl.enableVertexAttribArray(locInfo.aNorm);
+      gl.vertexAttribPointer(locInfo.aNorm, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.uvBuf);
+      gl.enableVertexAttribArray(locInfo.aUv);
+      gl.vertexAttribPointer(locInfo.aUv, 2, gl.FLOAT, false, 0, 0);
+    }
+
+    renderFallback2D() {
+      const ctx = this.ctx2d;
+      if (!ctx) return;
+      const w = this.canvas.width;
+      const h = this.canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.7);
+      bg.addColorStop(0, '#162860');
+      bg.addColorStop(1, '#050b20');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      const rect = this.canvas.getBoundingClientRect();
+      const dprX = rect.width ? w / rect.width : 1;
+      const dprY = rect.height ? h / rect.height : 1;
+      const toCanvas = (wp) => {
+        const sp = this.projectToScreen(wp);
+        return sp ? { x: (sp.x - rect.left) * dprX, y: (sp.y - rect.top) * dprY } : null;
+      };
+      const center = toCanvas([0, 0, 0]) || { x: w / 2, y: h / 2 };
+      const rim = toCanvas([5.3, 0, 0]) || { x: w * 0.9, y: h / 2 };
+      const rx = Math.abs(rim.x - center.x);
+      const ry = rx * 0.72;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, rx + 26 * dprX, ry + 20 * dprY, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#470917';
+      ctx.fill();
+      ctx.lineWidth = 4 * dprX;
+      ctx.strokeStyle = '#eab930';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2);
+      const fg = ctx.createRadialGradient(center.x, center.y, 10, center.x, center.y, rx);
+      fg.addColorStop(0, '#12317a');
+      fg.addColorStop(1, '#071436');
+      ctx.fillStyle = fg;
+      ctx.fill();
+      ctx.restore();
+
+      const sorted = Array.from(this.entities.values()).sort((a, b) => (a.pos[2] - b.pos[2]) || (a.pos[1] - b.pos[1]));
+      const backImg = this.getCardBackCanvasCached();
+
+      for (const ent of sorted) {
+        const sp = toCanvas(ent.pos);
+        if (!sp) continue;
+        const cw = 62 * ent.scale * dprX;
+        const ch = 90 * ent.scale * dprY;
+        const flipScale = Math.cos(ent.rotZ);
+        const showFace = flipScale < 0 && ent.card;
+        const img = showFace ? this.getCardFaceTexture(ent.card) : backImg;
+
+        ctx.save();
+        ctx.translate(sp.x, sp.y);
+        ctx.rotate(-ent.rotY);
+        ctx.scale(Math.max(0.08, Math.abs(flipScale)), 1);
+        ctx.shadowColor = 'rgba(0,0,0,0.55)';
+        ctx.shadowBlur = 10 + ent.pos[1] * 8;
+        ctx.drawImage(img, -cw / 2, -ch / 2, cw, ch);
+        if (ent.target.highlight) {
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = ent.target.highlight === 3 ? '#ff5252' : '#ffd863';
+          ctx.strokeRect(-cw / 2, -ch / 2, cw, ch);
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  globalScope.SkrewTableScene3D = SkrewTableScene3D;
+})(window);

@@ -1,0 +1,14 @@
+{
+  "name": "skrew-online-offline",
+  "version": "1.0.0",
+  "description": "لعبة سكرو أونلاين وأوفلاين بنسختها الكلاسيكية وإصدار رمضان",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/engine.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {}
+}

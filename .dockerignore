@@ -1,0 +1,9 @@
+node_modules
+test
+.git
+*.log
+*.md
+Dockerfile
+.dockerignore
+render.yaml
+Procfile

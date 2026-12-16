@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <rect width="192" height="192" rx="36" fill="#470917"/>
+  <rect x="14" y="14" width="164" height="164" rx="28" fill="none" stroke="#eab930" stroke-width="5"/>
+  <path d="M108,42 A46,46 0 1,0 124,136 A36,36 0 1,1 108,42 Z" fill="#c91c2b"/>
+  <polygon points="122,56 126,65 135,67 126,71 122,80 118,71 109,67 118,65" fill="#ffd863"/>
+  <g transform="rotate(-14 96 102)">
+    <text x="96" y="114" text-anchor="middle" fill="#f7c948" stroke="#7a1111" stroke-width="2" font-size="44" font-weight="900" font-family="Tahoma, sans-serif">سكرو</text>
+  </g>
+</svg>
