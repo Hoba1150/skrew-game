@@ -1,4 +1,4 @@
-const CACHE_NAME = 'skrew-v15';
+const CACHE_NAME = 'skrew-v16';
 const ASSETS = [
   '/',
   '/index.html',
@@ -7,6 +7,7 @@ const ASSETS = [
   '/js/engine.js',
   '/js/audio.js',
   '/js/scene3d.js',
+  '/js/peerjs.min.js',
   '/js/network.js',
   '/js/app.js',
   '/manifest.webmanifest',
