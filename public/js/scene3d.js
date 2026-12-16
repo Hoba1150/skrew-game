@@ -904,7 +904,8 @@
     }
 
     getVenueArtTexture(key) {
-      if (!this.useWebGL) return null;
+      if (!this.useWebGL || !this.gl) return null;
+      const gl = this.gl;
       if (this.artTextures.has(key)) return this.artTextures.get(key);
 
       const c = document.createElement('canvas');
@@ -1787,12 +1788,17 @@
 
     // --- Frame Update & Rendering ---
     startLoop() {
+      this.update(0.016);
       const tick = (now) => {
         const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameTs) / 1000));
         this.lastFrameTs = now;
         this.time += dt;
-        this.update(dt);
-        this.render();
+        try {
+          this.update(dt);
+          this.render();
+        } catch (err) {
+          console.error('Skrew 3D frame error:', err);
+        }
         this.rafId = requestAnimationFrame(tick);
       };
       this.rafId = requestAnimationFrame(tick);
