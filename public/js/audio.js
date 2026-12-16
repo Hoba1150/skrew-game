@@ -109,17 +109,27 @@
     stopVenueAmbience(false);
     if (muted || typeof Audio === 'undefined') return;
 
-    const layers = VENUE_LAYERS[currentVenue] || VENUE_LAYERS.ahwa;
-    layers.forEach((cfg) => {
-      try {
-        const el = new Audio(cfg.url);
-        el.loop = true;
-        el.volume = cfg.volume;
-        const p = el.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-        ambienceEls.push(el);
-      } catch (_) {}
-    });
+    const targetVenue = currentVenue;
+    const layers = VENUE_LAYERS[targetVenue] || VENUE_LAYERS.ahwa;
+    const startDelayTimer = setTimeout(() => {
+      if (muted || currentVenue !== targetVenue) return;
+      layers.forEach((cfg, idx) => {
+        const subT = setTimeout(() => {
+          if (muted || currentVenue !== targetVenue) return;
+          try {
+            const el = new Audio(cfg.url);
+            el.preload = 'metadata';
+            el.loop = true;
+            el.volume = cfg.volume;
+            const p = el.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+            ambienceEls.push(el);
+          } catch (_) {}
+        }, idx * 240);
+        venueTimers.push(subT);
+      });
+    }, 500);
+    venueTimers.push(startDelayTimer);
 
     if (currentVenue === 'ahwa') {
       // Shisha water bubbling + neighboring dominoes + tea spoon/glass clinks + pouring tea

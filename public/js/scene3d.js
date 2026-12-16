@@ -57,7 +57,7 @@
       }
       return out;
     },
-    fromTRS(pos, rx, ry, rz, sx, sy, sz) {
+    fromTRSTo(out, pos, rx, ry, rz, sx, sy, sz) {
       const cy = Math.cos(ry), sy_ = Math.sin(ry);
       const cx = Math.cos(rx), sx_ = Math.sin(rx);
       const cz = Math.cos(rz), sz_ = Math.sin(rz);
@@ -74,12 +74,14 @@
       const m21 = sy_ * sz_ + cy * sx_ * cz;
       const m22 = cy * cx;
 
-      const out = new Float32Array(16);
       out[0] = m00 * sx; out[1] = m10 * sx; out[2]  = m20 * sx; out[3]  = 0;
       out[4] = m01 * sy; out[5] = m11 * sy; out[6]  = m21 * sy; out[7]  = 0;
       out[8] = m02 * sz; out[9] = m12 * sz; out[10] = m22 * sz; out[11] = 0;
       out[12] = pos[0];  out[13] = pos[1];  out[14] = pos[2];   out[15] = 1;
       return out;
+    },
+    fromTRS(pos, rx, ry, rz, sx, sy, sz) {
+      return Mat4.fromTRSTo(new Float32Array(16), pos, rx, ry, rz, sx, sy, sz);
     },
     invert(m) {
       const inv = new Float32Array(16);
@@ -826,8 +828,12 @@
           this.wallFrameMesh = buildBoxMesh(gl, 1.08, 1.08, 0.12);
           this.artTextures = new Map();
 
-          // True rounded-corner 3D card slab
+          // True rounded-corner 3D card slab + fast solid stacked deck block
           this.cardSlab = buildRoundedCardSlabMesh(gl, 0.98, 1.42, 0.022, 0.085);
+          this.deckBlockMesh = buildBoxMesh(gl, 0.99, 1.0, 1.43);
+          this.chairPedestalMesh = buildCylinderMesh(gl, 0.20, 0.42, 1.25, 10);
+          this._matTmp = new Float32Array(16);
+          this._matId = Mat4.create();
 
           const shadowBuf = gl.createBuffer();
           gl.bindBuffer(gl.ARRAY_BUFFER, shadowBuf);
@@ -1241,26 +1247,22 @@
       const n = players.length;
       const activeIds = new Set();
 
-      // 1. Deck stack
+      // 1. Deck stack (single top entity + 1 solid stacked block in renderWebGL -> zero draw-call bloat!)
       if (state.deckCount > 0) {
-        const deckLayers = Math.min(18, Math.max(2, Math.ceil(state.deckCount / 3)));
-        for (let i = 0; i < deckLayers; i++) {
-          const id = i === deckLayers - 1 ? '__deck_top' : `__deck_layer_${i}`;
-          activeIds.add(id);
-          const isTop = i === deckLayers - 1;
-          this.upsertEntity(id, {
-            pos: [-0.84, 0.012 + i * 0.021, -0.05],
-            rotX: 0,
-            rotY: ((i * 13) % 7 - 3) * 0.012,
-            rotZ: 0,
-            scale: 1.02,
-            card: null,
-            showFront: false,
-            highlight: isTop && this.interaction.deckClickable ? 1 : 0,
-            interactive: isTop,
-            hitAction: isTop ? { kind: 'DECK' } : null
-          });
-        }
+        const deckH = Math.min(0.36, Math.max(0.03, state.deckCount * 0.0075));
+        activeIds.add('__deck_top');
+        this.upsertEntity('__deck_top', {
+          pos: [-0.84, 0.014 + deckH, -0.05],
+          rotX: 0,
+          rotY: 0.02,
+          rotZ: 0,
+          scale: 1.02,
+          card: null,
+          showFront: false,
+          highlight: this.interaction.deckClickable ? 1 : 0,
+          interactive: true,
+          hitAction: { kind: 'DECK' }
+        });
       }
 
       // 2. Discard pile stack
@@ -1483,10 +1485,8 @@
       const rel = (pIdx - youIdx + players.length) % players.length;
       let wx, wz;
       if (rel === 0) {
-        const rows = players[pIdx].cards.length > 8 ? 3 : 2;
-        const numCols = Math.max(2, Math.ceil(players[pIdx].cards.length / rows));
-        wx = -1.2 - numCols * 0.48;
-        wz = 3.72;
+        wx = -2.75;
+        wz = 2.65;
       } else {
         const angle = Math.PI / 2 + (rel / players.length) * Math.PI * 2;
         const rBadge = 5.45;
@@ -1498,7 +1498,7 @@
       const rect = this.cachedRect || this.canvas.getBoundingClientRect();
       return {
         x: Math.max(rect.left + 72, Math.min(rect.right - 72, pt.x)),
-        y: Math.max(rect.top + 58, Math.min(rect.bottom - 72, pt.y))
+        y: Math.max(rect.top + 58, Math.min(rect.bottom - 88, pt.y))
       };
     }
 
@@ -1527,17 +1527,17 @@
         let idx = 0;
         for (const [id, ent] of this.entities) {
           if (id.startsWith('__')) continue;
-          ent.pos = [deckPos[0], deckPos[1] + 0.08, deckPos[2]];
+          ent.pos = [deckPos[0], deckPos[1] + 0.06, deckPos[2]];
           ent.rotY = 0;
           ent.rotZ = 0;
           this.flights.push({
             id,
             from: [...deckPos],
-            arcHeight: 1.25,
-            delay: idx * 0.09,
+            arcHeight: 1.15,
+            delay: idx * 0.045,
             elapsed: 0,
-            duration: 0.72,
-            spinY: Math.PI * 1.05
+            duration: 0.55,
+            spinY: Math.PI * 0.9
           });
           idx += 1;
         }
@@ -1673,8 +1673,9 @@
       }
 
       if (fx.type === 'SERVE_DRINK' || fx.type === 'SIP_DRINK') {
-        if (fx.playerId) this.sipTimers.set(fx.playerId, 1.0);
-        const sPos = this.getSeatWorldPos(fx.playerId);
+        const pid = fx.playerId || fx.actorId;
+        if (pid) this.sipTimers.set(pid, 1.0);
+        const sPos = this.getSeatWorldPos(pid);
         if (this.callbacks.onCallout) {
           this.callbacks.onCallout(sPos, fx.type === 'SERVE_DRINK' ? `☕ ${fx.drinkName || 'مشروب'}` : '🥤 صحة!', false);
         }
@@ -1798,7 +1799,7 @@
     }
 
     update(dt) {
-      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const dpr = Math.min(1.25, window.devicePixelRatio || 1);
       const cw = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
       const ch = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
       if (this.canvas.width !== cw || this.canvas.height !== ch) {
@@ -1970,11 +1971,16 @@
       gl.uniform1f(uActiveAng, activeAngle);
       gl.uniform1f(uHasActive, hasActive);
 
-      const drawWorld = (mesh, mode, modelMat) => {
-        gl.uniformMatrix4fv(uModel, false, modelMat || Mat4.create());
+      let boundWorldMesh = null;
+      const drawWorld = (mesh, mode, pos, rx, ry, rz, sx, sy, sz) => {
+        const mat = pos ? Mat4.fromTRSTo(this._matTmp, pos, rx || 0, ry || 0, rz || 0, sx ?? 1, sy ?? 1, sz ?? 1) : this._matId;
+        gl.uniformMatrix4fv(uModel, false, mat);
         gl.uniform1f(uMode, mode);
-        this.bindMeshAttributes(this.worldLoc, mesh);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.idxBuf);
+        if (boundWorldMesh !== mesh) {
+          this.bindMeshAttributes(this.worldLoc, mesh);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.idxBuf);
+          boundWorldMesh = mesh;
+        }
         gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
       };
 
@@ -1986,133 +1992,91 @@
       drawWorld(this.wallMesh, 5.0);
 
       // Table Pedestal Base
-      drawWorld(this.pedestalColMesh, 1.0, Mat4.fromTRS([0, -1.12, 0], 0, 0, 0, 1, 1, 1));
-      drawWorld(this.pedestalCapMesh, 1.0, Mat4.fromTRS([0, -0.22, 0], 0, 0, 0, 1, 1, 1));
-      drawWorld(this.pedestalFootMesh, 1.0, Mat4.fromTRS([0, -2.1, 0], 0, 0, 0, 1, 1, 1));
-      drawWorld(this.pedestalFootMesh, 1.0, Mat4.fromTRS([0, -2.1, 0], 0, Math.PI / 2, 0, 1, 1, 1));
-      drawWorld(this.pedestalColMesh, 2.0, Mat4.fromTRS([0, -1.96, 0], 0, 0, 0, 1.25, 0.12, 1.25));
+      drawWorld(this.pedestalColMesh, 1.0, [0, -1.12, 0]);
+      drawWorld(this.pedestalCapMesh, 1.0, [0, -0.22, 0]);
+      drawWorld(this.pedestalFootMesh, 1.0, [0, -2.1, 0]);
+      drawWorld(this.pedestalFootMesh, 1.0, [0, -2.1, 0], 0, Math.PI / 2, 0);
+      drawWorld(this.pedestalColMesh, 2.0, [0, -1.96, 0], 0, 0, 0, 1.25, 0.12, 1.25);
 
-      // Venue-specific Living 3D Environment Props (proportional real-world scale + furniture + shisha + TV + speakers + bar)
+      // Venue-specific Living 3D Environment Props (fast, low draw-call count + proportional scale)
       const drawChair = (cx, cyBottom, cz, yaw, hasFabricSeat) => {
         const c = Math.cos(yaw), s = Math.sin(yaw);
         const seatY = cyBottom + 1.25;
-        drawWorld(this.chairSeatMesh, hasFabricSeat ? 9.0 : 1.0, Mat4.fromTRS([cx, seatY + 0.08, cz], 0, yaw, 0, 1, 1, 1));
-        drawWorld(this.chairBackMesh, hasFabricSeat ? 9.0 : 1.0, Mat4.fromTRS([cx - s * 0.86, seatY + 0.92, cz - c * 0.86], 0, yaw, 0, 1, 1, 1));
-        [[-0.78, -0.78], [0.78, -0.78], [-0.78, 0.78], [0.78, 0.78]].forEach(([lx, lz]) => {
-          const wx = cx + lx * c + lz * s;
-          const wz = cz - lx * s + lz * c;
-          drawWorld(this.chairLegMesh, 1.0, Mat4.fromTRS([wx, cyBottom + 0.625, wz], 0, 0, 0, 1, 1, 1));
-        });
+        drawWorld(this.chairPedestalMesh, 1.0, [cx, cyBottom + 0.625, cz]);
+        drawWorld(this.chairSeatMesh, hasFabricSeat ? 9.0 : 1.0, [cx, seatY + 0.08, cz], 0, yaw, 0);
+        drawWorld(this.chairBackMesh, hasFabricSeat ? 9.0 : 1.0, [cx - s * 0.86, seatY + 0.92, cz - c * 0.86], 0, yaw, 0);
       };
 
       const drawCafeSet = (tx, tz, propStyle) => {
-        drawWorld(this.sideTableFootMesh, 2.0, Mat4.fromTRS([tx, -2.19, tz], 0, 0.3, 0, 1, 1, 1));
-        drawWorld(this.sideTableFootMesh, 2.0, Mat4.fromTRS([tx, -2.19, tz], 0, 0.3 + Math.PI / 2, 0, 1, 1, 1));
-        drawWorld(this.sideTableLegMesh, 2.0, Mat4.fromTRS([tx, -2.25 + 1.025, tz], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.sideTableTopMesh, venueIdx < 0.5 ? 2.0 : 1.0, Mat4.fromTRS([tx, -0.13, tz], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.sideTableLegMesh, 2.0, [tx, -2.25 + 1.025, tz]);
+        drawWorld(this.sideTableTopMesh, venueIdx < 0.5 ? 2.0 : 1.0, [tx, -0.13, tz]);
         drawChair(tx - 2.45, -2.25, tz + 0.35, 1.40, venueIdx >= 0.5);
         drawChair(tx + 2.45, -2.25, tz - 0.35, -1.72, venueIdx >= 0.5);
         if (propStyle === 'ahwa') {
-          // Tavla / Backgammon box + domino tiles + brass tea tray & glasses
-          drawWorld(this.tavlaBoxMesh, 1.0, Mat4.fromTRS([tx + 0.25, 0.0, tz + 0.22], 0, 0.25, 0, 1, 1, 1));
-          drawWorld(this.dominoMesh, 7.0, Mat4.fromTRS([tx - 0.55, -0.02, tz - 0.35], 0, 0.45, 0, 1, 1, 1));
-          drawWorld(this.dominoMesh, 7.0, Mat4.fromTRS([tx - 0.25, -0.02, tz - 0.55], 0, -0.85, 0, 1, 1, 1));
-          drawWorld(this.trayMesh, 2.0, Mat4.fromTRS([tx - 0.58, -0.03, tz + 0.36], 0, 0, 0, 0.72, 1, 0.72));
-          drawWorld(this.cupMesh, 6.0, Mat4.fromTRS([tx - 0.70, 0.20, tz + 0.30], 0, 0, 0, 0.9, 0.9, 0.9));
-          drawWorld(this.cupMesh, 6.0, Mat4.fromTRS([tx - 0.42, 0.20, tz + 0.46], 0, 0, 0, 0.9, 0.9, 0.9));
+          drawWorld(this.tavlaBoxMesh, 1.0, [tx + 0.25, 0.0, tz + 0.22], 0, 0.25, 0);
+          drawWorld(this.dominoMesh, 7.0, [tx - 0.55, -0.02, tz - 0.35], 0, 0.45, 0);
+          drawWorld(this.trayMesh, 2.0, [tx - 0.58, -0.03, tz + 0.36], 0, 0, 0, 0.72, 1, 0.72);
+          drawWorld(this.cupMesh, 6.0, [tx - 0.58, 0.20, tz + 0.36], 0, 0, 0, 0.9, 0.9, 0.9);
         } else if (propStyle === 'cafe') {
-          drawWorld(this.saucerMesh, 7.0, Mat4.fromTRS([tx - 0.45, -0.04, tz + 0.2], 0, 0, 0, 1, 1, 1));
-          drawWorld(this.cupMesh, 7.0, Mat4.fromTRS([tx - 0.45, 0.19, tz + 0.2], 0, 0, 0, 1, 1, 1));
-          drawWorld(this.saucerMesh, 7.0, Mat4.fromTRS([tx + 0.48, -0.04, tz - 0.22], 0, 0, 0, 1, 1, 1));
-          drawWorld(this.cupTallMesh, 7.0, Mat4.fromTRS([tx + 0.48, 0.25, tz - 0.22], 0, 0, 0, 1, 1, 1));
+          drawWorld(this.saucerMesh, 7.0, [tx - 0.45, -0.04, tz + 0.2]);
+          drawWorld(this.cupMesh, 7.0, [tx - 0.45, 0.19, tz + 0.2]);
         }
       };
 
       const drawShisha = (sx, sz, hoseDir) => {
-        drawWorld(this.shishaBaseMesh, 7.0, Mat4.fromTRS([sx, -2.25 + 0.46, sz], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.shishaStemMesh, 2.0, Mat4.fromTRS([sx, -1.33 + 0.875, sz], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.saucerMesh, 2.0, Mat4.fromTRS([sx, 0.16, sz], 0, 0, 0, 1.5, 1, 1.5));
-        drawWorld(this.shishaHeadMesh, 9.0, Mat4.fromTRS([sx, 0.57, sz], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.shishaEmberMesh, 6.0, Mat4.fromTRS([sx, 0.76, sz], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.shishaHoseMesh, 9.0, Mat4.fromTRS([sx + hoseDir * 0.95, -0.45, sz], 0, 0, hoseDir * 1.18, 1, 1, 1));
+        drawWorld(this.shishaBaseMesh, 7.0, [sx, -2.25 + 0.46, sz]);
+        drawWorld(this.shishaStemMesh, 2.0, [sx, -1.33 + 0.875, sz]);
+        drawWorld(this.saucerMesh, 2.0, [sx, 0.16, sz], 0, 0, 0, 1.5, 1, 1.5);
+        drawWorld(this.shishaHeadMesh, 9.0, [sx, 0.57, sz]);
+        drawWorld(this.shishaEmberMesh, 6.0, [sx, 0.76, sz]);
+        drawWorld(this.shishaHoseMesh, 9.0, [sx + hoseDir * 0.95, -0.45, sz], 0, 0, hoseDir * 1.18);
       };
 
       const drawSpeakers = (lx, rx, y, z, rotOffset, scale) => {
         [lx, rx].forEach((sx, i) => {
           const ry = i === 0 ? rotOffset : -rotOffset;
-          drawWorld(this.speakerBoxMesh, venueIdx < 0.5 ? 1.0 : 9.0, Mat4.fromTRS([sx, y, z], 0, ry, 0, scale, scale, scale));
-          drawWorld(this.speakerConeMesh, 2.0, Mat4.fromTRS([sx + Math.sin(ry) * 0.42, y - 0.42 * scale, z + Math.cos(ry) * 0.42], Math.PI / 2, ry, 0, scale, 1, scale));
-          drawWorld(this.speakerConeMesh, 2.0, Mat4.fromTRS([sx + Math.sin(ry) * 0.42, y + 0.48 * scale, z + Math.cos(ry) * 0.42], Math.PI / 2, ry, 0, scale * 0.65, 1, scale * 0.65));
+          drawWorld(this.speakerBoxMesh, venueIdx < 0.5 ? 1.0 : 9.0, [sx, y, z], 0, ry, 0, scale, scale, scale);
+          drawWorld(this.speakerConeMesh, 2.0, [sx + Math.sin(ry) * 0.42, y - 0.42 * scale, z + Math.cos(ry) * 0.42], Math.PI / 2, ry, 0, scale, 1, scale);
         });
       };
 
       if (venueIdx < 0.5) {
-        // قهوة بلدي مصري: 4 ترابيزات وكراسي بمقاس طبيعي + طاولة ودومينو + نصبة شاي نحاس + شيش بخرطوم + شاشة وسماعات + فوانيس
         drawCafeSet(-9.4, -5.8, 'ahwa');
         drawCafeSet(9.4, -5.6, 'ahwa');
-        drawCafeSet(-10.2, 2.4, 'ahwa');
-        drawCafeSet(10.2, 2.2, 'ahwa');
         drawShisha(-6.7, -5.5, -1);
         drawShisha(6.7, -5.3, 1);
-
-        // Tea Waiter Counter (نصبة الشاي) on back-left
-        drawWorld(this.furnitureBoxMesh, 1.0, Mat4.fromTRS([0, -1.55, -12.6], 0, 0, 0, 1.65, 1.05, 0.9));
-        drawWorld(this.teaKettleMesh, 2.0, Mat4.fromTRS([-1.6, -0.46, -12.5], 0, 0, 0, 1.2, 1.2, 1.2));
-        drawWorld(this.trayMesh, 2.0, Mat4.fromTRS([1.3, -0.78, -12.5], 0, 0, 0, 1.15, 1, 1.15));
-        drawWorld(this.cupMesh, 6.0, Mat4.fromTRS([1.05, -0.55, -12.5], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.cupMesh, 6.0, Mat4.fromTRS([1.55, -0.55, -12.4], 0, 0, 0, 1, 1, 1));
-
-        // Mounted TV Box + Flanking Dual-Cone Speakers on Center Back Wall
-        drawWorld(this.tvBoxMesh, 1.0, Mat4.fromTRS([0, 3.25, -14.12], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.furnitureBoxMesh, 1.0, [0, -1.55, -12.6], 0, 0, 0, 1.65, 1.05, 0.9);
+        drawWorld(this.teaKettleMesh, 2.0, [-1.6, -0.46, -12.5], 0, 0, 0, 1.2, 1.2, 1.2);
+        drawWorld(this.trayMesh, 2.0, [1.3, -0.78, -12.5], 0, 0, 0, 1.15, 1, 1.15);
+        drawWorld(this.tvBoxMesh, 1.0, [0, 3.25, -14.12]);
         drawSpeakers(-3.95, 3.95, 3.25, -13.95, 0.14, 1.0);
-
-        for (let w = 0; w < 8; w++) {
-          const wa = (w / 8) * Math.PI * 2;
+        for (let w = 0; w < 4; w++) {
+          const wa = (w / 4) * Math.PI * 2 + Math.PI / 4;
           const sway = Math.sin(this.time * 1.8 + w) * 0.08;
-          drawWorld(this.lanternMesh, 6.0, Mat4.fromTRS([Math.cos(wa) * 14.3, 2.6, Math.sin(wa) * 14.3], sway, 0, 0, 1, 1, 1));
+          drawWorld(this.lanternMesh, 6.0, [Math.cos(wa) * 14.3, 2.6, Math.sin(wa) * 14.3], sway, 0, 0);
         }
       } else if (venueIdx < 1.5) {
-        // كافيه عصري: بار إسبريسو متكامل + ماكينة قهوة + مطحنة + ترابيزات وكراسي مودرن بمقاس طبيعي + شاشة وسماعات
-        drawWorld(this.furnitureBoxMesh, 1.0, Mat4.fromTRS([0, -1.50, -12.4], 0, 0, 0, 2.15, 1.12, 0.95));
-        drawWorld(this.espressoMachineMesh, 2.0, Mat4.fromTRS([-2.2, -0.05, -12.3], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.teaKettleMesh, 7.0, Mat4.fromTRS([0.2, -0.35, -12.3], 0, 0, 0, 0.95, 1.1, 0.95));
-        drawWorld(this.cupMesh, 7.0, Mat4.fromTRS([2.1, -0.50, -12.3], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.cupMesh, 7.0, Mat4.fromTRS([2.7, -0.50, -12.3], 0, 0, 0, 1, 1, 1));
-
+        drawWorld(this.furnitureBoxMesh, 1.0, [0, -1.50, -12.4], 0, 0, 0, 2.15, 1.12, 0.95);
+        drawWorld(this.espressoMachineMesh, 2.0, [-2.2, -0.05, -12.3]);
+        drawWorld(this.teaKettleMesh, 7.0, [0.2, -0.35, -12.3], 0, 0, 0, 0.95, 1.1, 0.95);
         drawCafeSet(-9.4, -5.8, 'cafe');
         drawCafeSet(9.4, -5.8, 'cafe');
-        drawCafeSet(-10.2, 2.0, 'cafe');
-        drawCafeSet(10.2, 2.0, 'cafe');
-
-        drawWorld(this.tvBoxMesh, 1.0, Mat4.fromTRS([0, 3.25, -14.12], 0, 0, 0, 1, 1, 1));
+        drawWorld(this.tvBoxMesh, 1.0, [0, 3.25, -14.12]);
         drawSpeakers(-3.95, 3.95, 3.25, -13.95, 0.14, 0.92);
       } else {
-        // غرفة صاحبي: كنبة كاملة بوسائد + ترابيزة قهوة عليها كانزات وسناكس + شاشة وسماعات + مكتبة + أباجورة + ساعة حائط
-        // Couch + pillows on back-left
-        drawWorld(this.furnitureBoxMesh, 9.0, Mat4.fromTRS([-7.2, -1.55, -8.8], 0, 0.45, 0, 1.75, 0.95, 1.25));
-        drawWorld(this.furnitureBoxMesh, 9.0, Mat4.fromTRS([-7.7, -0.55, -9.6], 0, 0.45, 0, 1.75, 0.85, 0.38));
-        drawWorld(this.pillowMesh, 6.0, Mat4.fromTRS([-8.4, -0.55, -8.3], 0.15, 0.72, 0.1, 1, 1, 1));
-        drawWorld(this.pillowMesh, 2.0, Mat4.fromTRS([-5.9, -0.55, -9.3], 0.15, 0.22, -0.1, 1, 1, 1));
-
-        // Media console + Smart TV + Dual Stereo Speakers on center wall
-        drawWorld(this.furnitureBoxMesh, 1.0, Mat4.fromTRS([0, -1.62, -13.0], 0, 0, 0, 1.85, 0.9, 0.8));
-        drawWorld(this.tvBoxMesh, 1.0, Mat4.fromTRS([0, 3.25, -14.12], 0, 0, 0, 1.06, 1.06, 1));
+        drawWorld(this.furnitureBoxMesh, 9.0, [-7.2, -1.55, -8.8], 0, 0.45, 0, 1.75, 0.95, 1.25);
+        drawWorld(this.furnitureBoxMesh, 9.0, [-7.7, -0.55, -9.6], 0, 0.45, 0, 1.75, 0.85, 0.38);
+        drawWorld(this.pillowMesh, 6.0, [-8.4, -0.55, -8.3], 0.15, 0.72, 0.1);
+        drawWorld(this.furnitureBoxMesh, 1.0, [0, -1.62, -13.0], 0, 0, 0, 1.85, 0.9, 0.8);
+        drawWorld(this.tvBoxMesh, 1.0, [0, 3.25, -14.12], 0, 0, 0, 1.06, 1.06, 1);
         drawSpeakers(-4.2, 4.2, 3.15, -13.9, 0.16, 0.95);
-
-        // Side Coffee Table with Soda Cans & Snack Bowl (بمقاس طبيعي)
         drawCafeSet(9.2, -5.6, 'none');
-        drawWorld(this.snackBowlMesh, 6.0, Mat4.fromTRS([9.2, 0.08, -5.6], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.sodaCanMesh, 7.0, Mat4.fromTRS([8.35, 0.16, -5.2], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.sodaCanMesh, 9.0, Mat4.fromTRS([10.0, 0.16, -6.0], 0, 0, 0, 1, 1, 1));
-
-        // Bookshelf & Tall Standing Floor Lamp
-        drawWorld(this.furnitureBoxMesh, 1.0, Mat4.fromTRS([10.5, -0.55, 1.8], 0, -1.3, 0, 1.25, 2.4, 0.75));
-        drawWorld(this.lampPoleMesh, 2.0, Mat4.fromTRS([7.6, 0.35, -9.2], 0, 0, 0, 1, 1, 1));
-        drawWorld(this.lampShadeMesh, 6.0, Mat4.fromTRS([7.6, 2.9, -9.2], 0, 0, 0, 1, 1, 1));
-
-        // Live Ticking Wall Clock above right-back side
-        drawWorld(this.clockFaceMesh, 7.0, Mat4.fromTRS([6.2, 3.4, -14.08], Math.PI / 2, 0, 0, 1, 1, 1));
-        drawWorld(this.clockHandMesh, 2.0, Mat4.fromTRS([6.2, 3.4, -13.96], 0, 0, -this.time * 0.45, 1, 1, 0.8));
+        drawWorld(this.snackBowlMesh, 6.0, [9.2, 0.08, -5.6]);
+        drawWorld(this.sodaCanMesh, 7.0, [8.35, 0.16, -5.2]);
+        drawWorld(this.lampPoleMesh, 2.0, [7.6, 0.35, -9.2]);
+        drawWorld(this.lampShadeMesh, 6.0, [7.6, 2.9, -9.2]);
+        drawWorld(this.clockFaceMesh, 7.0, [6.2, 3.4, -14.08], Math.PI / 2, 0, 0);
+        drawWorld(this.clockHandMesh, 2.0, [6.2, 3.4, -13.96], 0, 0, -this.time * 0.45, 1, 1, 0.8);
       }
 
       // Tabletop (Felt, Brass Trim, Wood Rail)
@@ -2141,8 +2105,8 @@
         const ox = -h * 0.10;
         const oz = -h * 0.12;
         const alpha = Math.max(0.14, 0.48 - h * 0.14);
-        const sm = Mat4.fromTRS([ent.pos[0] + ox, 0.008, ent.pos[2] + oz], 0, ent.rotY, 0, sx, 1, sz);
-        gl.uniformMatrix4fv(sModel, false, sm);
+        Mat4.fromTRSTo(this._matTmp, [ent.pos[0] + ox, 0.008, ent.pos[2] + oz], 0, ent.rotY, 0, sx, 1, sz);
+        gl.uniformMatrix4fv(sModel, false, this._matTmp);
         gl.uniform4f(sColor, 0, 0, 0, alpha);
         gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
       }
@@ -2152,13 +2116,13 @@
         const p = rg.age / rg.duration;
         const scale = 0.4 + p * rg.maxScale;
         const alpha = (1 - p) * 0.85;
-        const rm = Mat4.fromTRS([rg.pos[0], 0.016, rg.pos[2]], 0, 0, 0, scale, 1, scale);
-        gl.uniformMatrix4fv(sModel, false, rm);
+        Mat4.fromTRSTo(this._matTmp, [rg.pos[0], 0.016, rg.pos[2]], 0, 0, 0, scale, 1, scale);
+        gl.uniformMatrix4fv(sModel, false, this._matTmp);
         gl.uniform4f(sColor, rg.color[0], rg.color[1], rg.color[2], alpha);
         gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
       }
 
-      // 3. Draw True Rounded 3D Cards
+      // 3. Draw Solid Deck Stack Block + True Rounded 3D Cards (with bound state cache)
       gl.depthMask(true);
       gl.enable(gl.CULL_FACE);
 
@@ -2170,33 +2134,65 @@
       gl.uniform3fv(cCam, this.camEye);
       gl.uniform1f(cTime, this.time);
 
+      let boundCardMesh = null;
+      let boundTex = null;
+      const bindCardMesh = (mesh) => {
+        if (boundCardMesh !== mesh) {
+          this.bindMeshAttributes(this.cardLoc, mesh);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.idxBuf);
+          boundCardMesh = mesh;
+        }
+      };
+      const bindCardTex = (tex) => {
+        if (boundTex !== tex) {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          boundTex = tex;
+        }
+      };
+
+      if (st && st.deckCount > 1) {
+        const deckH = Math.min(0.36, Math.max(0.03, st.deckCount * 0.0075));
+        gl.uniform1f(cHighlight, 0.0);
+        gl.uniform1f(cUseTex, 0.0);
+        gl.uniform4f(cSolid, 0.89, 0.84, 0.75, 1.0);
+        Mat4.fromTRSTo(this._matTmp, [-0.84, 0.005 + deckH * 0.5, -0.05], 0, 0.02, 0, 1.02, deckH, 1.02);
+        gl.uniformMatrix4fv(cModel, false, this._matTmp);
+        bindCardMesh(this.deckBlockMesh);
+        gl.drawElements(gl.TRIANGLES, this.deckBlockMesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+
       for (const [id, ent] of this.entities) {
-        const model = Mat4.fromTRS(ent.pos, ent.rotX, ent.rotY, ent.rotZ, ent.scale, ent.scale, ent.scale);
-        gl.uniformMatrix4fv(cModel, false, model);
+        Mat4.fromTRSTo(this._matTmp, ent.pos, ent.rotX, ent.rotY, ent.rotZ, ent.scale, ent.scale, ent.scale);
+        gl.uniformMatrix4fv(cModel, false, this._matTmp);
 
         let hi = ent.target.highlight || 0;
         if (this.hoveredId === id && ent.target.selectable) hi = Math.max(hi, 1);
         gl.uniform1f(cHighlight, hi);
 
-        gl.uniform1f(cUseTex, 0.0);
-        gl.uniform4f(cSolid, 0.93, 0.89, 0.82, 1.0);
-        this.bindMeshAttributes(this.cardLoc, this.cardSlab.edgeMesh);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.cardSlab.edgeMesh.idxBuf);
-        gl.drawElements(gl.TRIANGLES, this.cardSlab.edgeMesh.count, gl.UNSIGNED_SHORT, 0);
+        const cosZ = Math.cos(ent.rotZ);
+        if (ent.pos[1] > 0.05 || hi > 0) {
+          gl.uniform1f(cUseTex, 0.0);
+          gl.uniform4f(cSolid, 0.93, 0.89, 0.82, 1.0);
+          bindCardMesh(this.cardSlab.edgeMesh);
+          gl.drawElements(gl.TRIANGLES, this.cardSlab.edgeMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
 
-        gl.uniform1f(cUseTex, 1.0);
-        gl.uniform4f(cSolid, 1, 1, 1, 1);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, this.backTexture);
-        this.bindMeshAttributes(this.cardLoc, this.cardSlab.backMesh);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.cardSlab.backMesh.idxBuf);
-        gl.drawElements(gl.TRIANGLES, this.cardSlab.backMesh.count, gl.UNSIGNED_SHORT, 0);
+        if (cosZ > -0.99) {
+          gl.uniform1f(cUseTex, 1.0);
+          gl.uniform4f(cSolid, 1, 1, 1, 1);
+          bindCardTex(this.backTexture);
+          bindCardMesh(this.cardSlab.backMesh);
+          gl.drawElements(gl.TRIANGLES, this.cardSlab.backMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
 
-        const faceTex = ent.card ? this.getCardFaceTexture(ent.card) : this.backTexture;
-        gl.bindTexture(gl.TEXTURE_2D, faceTex);
-        this.bindMeshAttributes(this.cardLoc, this.cardSlab.faceMesh);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.cardSlab.faceMesh.idxBuf);
-        gl.drawElements(gl.TRIANGLES, this.cardSlab.faceMesh.count, gl.UNSIGNED_SHORT, 0);
+        if (cosZ < 0.99 && ent.card) {
+          gl.uniform1f(cUseTex, 1.0);
+          gl.uniform4f(cSolid, 1, 1, 1, 1);
+          bindCardTex(this.getCardFaceTexture(ent.card));
+          bindCardMesh(this.cardSlab.faceMesh);
+          gl.drawElements(gl.TRIANGLES, this.cardSlab.faceMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
       }
 
       // 4. Player Drink Cups around the Main Table Rim (with custom drink liquid colors, sips level & sip animation!)
@@ -2216,11 +2212,11 @@
       };
 
       const drawCupPart = (mesh, pos, rotX, rotY, rotZ, sx, sy, sz, col, hi = 0) => {
-        gl.uniformMatrix4fv(cModel, false, Mat4.fromTRS(pos, rotX, rotY, rotZ, sx, sy, sz));
+        Mat4.fromTRSTo(this._matTmp, pos, rotX, rotY, rotZ, sx, sy, sz);
+        gl.uniformMatrix4fv(cModel, false, this._matTmp);
         gl.uniform1f(cHighlight, hi);
         gl.uniform4f(cSolid, col[0], col[1], col[2], col[3]);
-        this.bindMeshAttributes(this.cardLoc, mesh);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.idxBuf);
+        bindCardMesh(mesh);
         gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
       };
 
@@ -2283,19 +2279,18 @@
         if (hasFrame) {
           gl.uniform1f(cUseTex, 0.0);
           gl.uniform4f(cSolid, 0.58, 0.40, 0.12, 1.0);
-          gl.uniformMatrix4fv(cModel, false, Mat4.fromTRS(pos, 0, rotY, 0, w * 1.04, h * 1.04, 1.0));
-          this.bindMeshAttributes(this.cardLoc, this.wallFrameMesh);
-          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.wallFrameMesh.idxBuf);
+          Mat4.fromTRSTo(this._matTmp, pos, 0, rotY, 0, w * 1.04, h * 1.04, 1.0);
+          gl.uniformMatrix4fv(cModel, false, this._matTmp);
+          bindCardMesh(this.wallFrameMesh);
           gl.drawElements(gl.TRIANGLES, this.wallFrameMesh.count, gl.UNSIGNED_SHORT, 0);
         }
         const fwd = [Math.sin(rotY) * 0.09, 0, Math.cos(rotY) * 0.09];
         gl.uniform1f(cUseTex, 1.0);
         gl.uniform4f(cSolid, 1, 1, 1, 1);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.uniformMatrix4fv(cModel, false, Mat4.fromTRS([pos[0] + fwd[0], pos[1], pos[2] + fwd[2]], 0, rotY, 0, w, h, 1));
-        this.bindMeshAttributes(this.cardLoc, this.wallPicPlaneMesh);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.wallPicPlaneMesh.idxBuf);
+        bindCardTex(tex);
+        Mat4.fromTRSTo(this._matTmp, [pos[0] + fwd[0], pos[1], pos[2] + fwd[2]], 0, rotY, 0, w, h, 1);
+        gl.uniformMatrix4fv(cModel, false, this._matTmp);
+        bindCardMesh(this.wallPicPlaneMesh);
         gl.drawElements(gl.TRIANGLES, this.wallPicPlaneMesh.count, gl.UNSIGNED_SHORT, 0);
       };
 
