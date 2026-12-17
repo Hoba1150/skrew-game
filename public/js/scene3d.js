@@ -943,6 +943,7 @@
             : 1;
 
           this.backTexture = this.createTextureFromCanvas(Cards.renderCardBackCanvas(1024, 1536));
+          this.upgradeTextureFromUrl(this.backTexture, '/assets/cards/back.png');
           this.useWebGL = true;
           return;
         } catch (_) {
@@ -952,6 +953,31 @@
 
       this.ctx2d = this.canvas.getContext('2d');
       this.useWebGL = false;
+    }
+
+    upgradeTextureFromUrl(tex, url) {
+      if (!this.gl || !tex || typeof Image === 'undefined') return;
+      const gl = this.gl;
+      const img = new Image();
+      img.onload = () => {
+        const pot = document.createElement('canvas');
+        pot.width = 1024;
+        pot.height = 1024;
+        const pctx = pot.getContext('2d');
+        pctx.imageSmoothingEnabled = true;
+        pctx.imageSmoothingQuality = 'high';
+        pctx.drawImage(img, 0, 0, 1024, 1024);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pot);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        if (this.anisoExt && this.maxAniso > 1) {
+          gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
+        }
+      };
+      img.src = url;
     }
 
     createTextureFromCanvas(srcCanvas) {
@@ -1202,6 +1228,9 @@
         gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
       }
       this.artTextures.set(key, tex);
+      if (key.startsWith('ahwa_') || key.startsWith('cafe_')) {
+        this.upgradeTextureFromUrl(tex, `/assets/venues/${key}.png`);
+      }
       return tex;
     }
 
@@ -1210,7 +1239,9 @@
       if (this.useWebGL) {
         if (!this.textures.has(card.key)) {
           const c = Cards.renderCardFaceCanvas(card, 1024, 1536);
-          this.textures.set(card.key, this.createTextureFromCanvas(c));
+          const tex = this.createTextureFromCanvas(c);
+          this.textures.set(card.key, tex);
+          this.upgradeTextureFromUrl(tex, `/assets/cards/${card.key}.png`);
         }
         return this.textures.get(card.key);
       }

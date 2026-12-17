@@ -28,14 +28,8 @@
   const thumbDataUrlCache = new Map();
 
   function getCardThumbUrl(card) {
-    const key = card ? card.key : '__back';
-    if (!thumbDataUrlCache.has(key)) {
-      const cvs = card
-        ? Cards.renderCardFaceCanvas(card, 192, 288)
-        : Cards.renderCardBackCanvas(192, 288);
-      thumbDataUrlCache.set(key, cvs.toDataURL('image/png'));
-    }
-    return thumbDataUrlCache.get(key);
+    const key = card ? card.key : 'back';
+    return `/assets/cards/${encodeURIComponent(key)}.png`;
   }
 
   function initHeroFan() {
