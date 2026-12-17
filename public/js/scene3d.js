@@ -216,69 +216,80 @@
 
     void main() {
       vec3 N = normalize(vNorm);
-      vec3 lightPos = vec3(0.0, 6.2, 0.4);
+      vec3 lightPos = vec3(0.35, 6.2, 0.85);
       vec3 L = normalize(lightPos - vWorldPos);
+      vec3 L2 = normalize(vec3(-4.5, 4.8, -5.8) - vWorldPos);
       vec3 V = normalize(uCamPos - vWorldPos);
       vec3 H = normalize(L + V);
       float diff = max(dot(N, L), 0.0);
+      float fillDiff = max(dot(N, L2), 0.0);
+      float hemi = 0.5 + 0.5 * N.y;
       float r = length(vWorldPos.xz);
 
       if (uMode < 0.5) {
         // 0: Tabletop Felt (Skrew Navy / Ahwa Warm Cloth / Cafe Slate-Navy)
-        float grain = hash(floor(vWorldPos.xz * 78.0)) * 0.032;
-        float spot = exp(-r * r * 0.055);
-        float rimAO = smoothstep(5.32, 4.70, r);
+        float grain = hash(floor(vWorldPos.xz * 96.0)) * 0.028;
+        float spot = exp(-r * r * 0.048);
+        float rimAO = smoothstep(5.32, 4.68, r);
+        // Subtle ambient occlusion directly under center deck & discard stacks
+        float deckAO = smoothstep(0.65, 1.35, length(vWorldPos.xz - vec2(-0.84, -0.05)));
+        float discAO = smoothstep(0.62, 1.25, length(vWorldPos.xz - vec2(0.84, -0.05)));
+        float pileAO = mix(0.68, 1.0, min(deckAO, discAO));
+
         vec3 centerCol = uVenue < 0.5
-          ? vec3(0.09, 0.21, 0.50)
-          : (uVenue < 1.5 ? vec3(0.07, 0.18, 0.46) : vec3(0.10, 0.22, 0.52));
-        vec3 edgeCol = vec3(0.025, 0.06, 0.20);
+          ? vec3(0.10, 0.24, 0.56)
+          : (uVenue < 1.5 ? vec3(0.08, 0.20, 0.50) : vec3(0.11, 0.25, 0.58));
+        vec3 edgeCol = vec3(0.025, 0.065, 0.22);
         vec3 baseFelt = mix(edgeCol, centerCol, spot) + grain;
-        baseFelt *= mix(0.55, 1.0, rimAO);
+        baseFelt *= mix(0.50, 1.0, rimAO) * pileAO;
 
         // Golden inlaid tracks & center Skrew crescent
-        float outerRing = exp(-pow((r - 3.92) * 32.0, 2.0));
-        float innerRing = exp(-pow((r - 1.56) * 34.0, 2.0));
-        baseFelt = mix(baseFelt, vec3(0.92, 0.72, 0.22), outerRing * 0.45 + innerRing * 0.34);
+        float outerRing = exp(-pow((r - 3.92) * 34.0, 2.0));
+        float innerRing = exp(-pow((r - 1.56) * 36.0, 2.0));
+        baseFelt = mix(baseFelt, vec3(0.95, 0.76, 0.25), outerRing * 0.52 + innerRing * 0.40);
 
         float dOuter = length(vWorldPos.xz) - 0.65;
         float dInner = length(vWorldPos.xz - vec2(0.18, -0.08)) - 0.53;
         float crescent = smoothstep(0.02, -0.02, max(dOuter, -dInner));
-        baseFelt = mix(baseFelt, vec3(0.70, 0.11, 0.16), crescent * 0.36);
+        baseFelt = mix(baseFelt, vec3(0.75, 0.12, 0.18), crescent * 0.42);
 
         if (uHasActive > 0.5) {
           float ang = atan(vWorldPos.z, vWorldPos.x);
           float dAng = abs(atan(sin(ang - uActiveAngle), cos(ang - uActiveAngle)));
           float arc = smoothstep(0.46, 0.05, dAng) * smoothstep(3.8, 5.15, r) * smoothstep(5.3, 4.9, r);
           float pulse = 0.75 + 0.25 * sin(uTime * 3.5);
-          baseFelt += vec3(1.0, 0.80, 0.25) * arc * 0.56 * pulse;
+          baseFelt += vec3(1.0, 0.82, 0.28) * arc * 0.60 * pulse;
         }
 
         if (uSkrewPulse > 0.01) {
           float sp = 0.5 + 0.5 * sin(uTime * 5.0);
-          baseFelt = mix(baseFelt, vec3(0.68, 0.06, 0.11), uSkrewPulse * 0.38 * sp * smoothstep(1.8, 5.2, r));
+          baseFelt = mix(baseFelt, vec3(0.72, 0.06, 0.12), uSkrewPulse * 0.42 * sp * smoothstep(1.8, 5.2, r));
         }
 
-        vec3 col = baseFelt * (0.50 + 0.65 * diff);
+        vec3 lighting = vec3(0.44, 0.46, 0.50) * hemi + vec3(0.74, 0.68, 0.58) * diff + vec3(0.12, 0.16, 0.24) * fillDiff;
+        vec3 col = baseFelt * lighting;
         gl_FragColor = vec4(col, 1.0);
       } else if (uMode < 1.5) {
-        // 1: Rich Wood (Ahwa dark walnut / Cafe smooth espresso wood / Room oak)
+        // 1: Rich Polished Wood (Ahwa dark mahogany / Cafe espresso walnut / Room warm oak)
         float theta = atan(vWorldPos.z, vWorldPos.x);
         float wNoise = noise(vec2(theta * 14.0, r * 6.0 + vWorldPos.y * 4.0));
-        float streak = sin(r * 26.0 + wNoise * 7.0) * 0.5 + 0.5;
-        vec3 darkW = uVenue < 0.5 ? vec3(0.19, 0.03, 0.06) : (uVenue < 1.5 ? vec3(0.12, 0.055, 0.03) : vec3(0.17, 0.09, 0.045));
-        vec3 lightW = uVenue < 0.5 ? vec3(0.39, 0.06, 0.12) : (uVenue < 1.5 ? vec3(0.25, 0.11, 0.065) : vec3(0.34, 0.18, 0.09));
+        float streak = sin(r * 28.0 + wNoise * 7.5) * 0.5 + 0.5;
+        vec3 darkW = uVenue < 0.5 ? vec3(0.20, 0.032, 0.065) : (uVenue < 1.5 ? vec3(0.13, 0.058, 0.032) : vec3(0.18, 0.095, 0.048));
+        vec3 lightW = uVenue < 0.5 ? vec3(0.42, 0.068, 0.135) : (uVenue < 1.5 ? vec3(0.27, 0.125, 0.070) : vec3(0.36, 0.195, 0.098));
         vec3 woodCol = mix(darkW, lightW, streak);
         if (uSkrewPulse > 0.01) {
-          woodCol = mix(woodCol, vec3(0.55, 0.07, 0.12), uSkrewPulse * 0.45);
+          woodCol = mix(woodCol, vec3(0.58, 0.07, 0.12), uSkrewPulse * 0.45);
         }
-        float spec = pow(max(dot(N, H), 0.0), 46.0);
-        vec3 col = woodCol * (0.38 + 0.82 * diff) + vec3(1.0, 0.88, 0.68) * spec * 0.34;
+        float spec = pow(max(dot(N, H), 0.0), 56.0);
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+        vec3 col = woodCol * (0.38 + 0.78 * diff + 0.16 * fillDiff) + vec3(1.0, 0.88, 0.68) * (spec * 0.46 + fresnel * 0.08);
         gl_FragColor = vec4(col, 1.0);
       } else if (uMode < 2.5) {
         // 2: Brushed Brass / Copper Trim
-        float spec = pow(max(dot(N, H), 0.0), 64.0);
-        vec3 brass = mix(vec3(0.52, 0.36, 0.09), vec3(0.98, 0.82, 0.30), diff);
-        gl_FragColor = vec4(brass + vec3(1.0, 0.94, 0.78) * spec * 0.7, 1.0);
+        float spec = pow(max(dot(N, H), 0.0), 72.0);
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5);
+        vec3 brass = mix(vec3(0.50, 0.34, 0.08), vec3(1.0, 0.85, 0.34), diff * 0.85 + fillDiff * 0.15);
+        gl_FragColor = vec4(brass + vec3(1.0, 0.94, 0.78) * (spec * 0.78 + fresnel * 0.14), 1.0);
       } else if (uMode < 3.5) {
         // 3: Venue Floor
         float lightPool = exp(-r * r * 0.009);
@@ -424,28 +435,31 @@
 
     void main() {
       vec3 N = normalize(vNorm);
-      vec3 L = normalize(vec3(0.4, 7.2, 1.5) - vWorldPos);
+      vec3 L = normalize(vec3(0.35, 6.8, 1.15) - vWorldPos);
+      vec3 L2 = normalize(vec3(-4.0, 4.5, -5.2) - vWorldPos);
       vec3 V = normalize(uCamPos - vWorldPos);
       vec3 H = normalize(L + V);
       float diff = max(dot(N, L), 0.0);
-      float spec = pow(max(dot(N, H), 0.0), 48.0);
-      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5);
+      float rimFill = max(dot(N, L2), 0.0);
+      float spec = pow(max(dot(N, H), 0.0), 64.0);
+      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
 
       vec4 tex = uUseTex > 0.5 ? texture2D(uTex, vUv) : uSolidColor;
       if (uUseTex > 0.5 && tex.a < 0.15) discard;
 
-      float sheen = exp(-pow((vUv.x + vUv.y - 1.0 - sin(uTime * 0.9) * 0.5) * 6.0, 2.0)) * 0.06;
-      vec3 lit = tex.rgb * (0.78 + 0.30 * diff) + vec3(1.0, 0.96, 0.86) * (spec * 0.15 + sheen);
+      float sheen = exp(-pow((vUv.x + vUv.y - 1.0 - sin(uTime * 0.9) * 0.45) * 6.5, 2.0)) * 0.045;
+      vec3 lightCol = vec3(0.76, 0.77, 0.80) + vec3(0.32, 0.30, 0.26) * diff + vec3(0.06, 0.08, 0.12) * rimFill;
+      vec3 lit = tex.rgb * lightCol + vec3(1.0, 0.95, 0.84) * (spec * 0.18 + sheen + fresnel * 0.05);
 
       float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
       float rimMask = smoothstep(0.08, 0.012, edgeDist);
       if (uHighlight > 0.5 && uHighlight < 1.5) {
-        lit = mix(lit, vec3(1.0, 0.86, 0.32), rimMask * 0.85 + fresnel * 0.25);
+        lit = mix(lit, vec3(1.0, 0.86, 0.32), rimMask * 0.85 + fresnel * 0.22);
       } else if (uHighlight >= 1.5 && uHighlight < 2.5) {
-        lit = mix(lit, vec3(0.32, 0.96, 0.55), rimMask * 0.9 + fresnel * 0.3);
+        lit = mix(lit, vec3(0.32, 0.96, 0.55), rimMask * 0.9 + fresnel * 0.28);
       } else if (uHighlight >= 2.5) {
         float pulse = 0.65 + 0.35 * sin(uTime * 9.0);
-        lit = mix(lit, vec3(1.0, 0.25, 0.25), rimMask * 0.95 * pulse + fresnel * 0.35);
+        lit = mix(lit, vec3(1.0, 0.25, 0.25), rimMask * 0.95 * pulse + fresnel * 0.32);
       }
 
       gl_FragColor = vec4(lit, tex.a * uSolidColor.a);
@@ -471,9 +485,10 @@
     void main() {
       if (uMode < 0.5) {
         vec2 d = abs(vUv - 0.5) * 2.0;
-        float dist = length(max(d - vec2(0.65, 0.65), 0.0)) / 0.35;
-        float alpha = smoothstep(1.0, 0.0, dist);
-        gl_FragColor = vec4(uColor.rgb, uColor.a * alpha * alpha);
+        float dist = length(max(d - vec2(0.55, 0.55), 0.0)) / 0.45;
+        float penumbra = smoothstep(1.0, 0.0, dist);
+        float core = smoothstep(0.75, 0.1, length(d));
+        gl_FragColor = vec4(uColor.rgb, uColor.a * (penumbra * penumbra * 0.72 + core * 0.28));
       } else {
         float r = length(vUv - 0.5) * 2.0;
         float ring = exp(-pow((r - 0.82) * 14.0, 2.0));
@@ -863,7 +878,14 @@
           this.cachedRect = this.canvas.getBoundingClientRect();
           this.rectFrameAge = 0;
 
-          this.backTexture = this.createTextureFromCanvas(Cards.renderCardBackCanvas(512, 768));
+          this.anisoExt = gl.getExtension('EXT_texture_filter_anisotropic')
+            || gl.getExtension('MOZ_texture_filter_anisotropic')
+            || gl.getExtension('WEBKIT_texture_filter_anisotropic');
+          this.maxAniso = this.anisoExt
+            ? Math.min(16, gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4)
+            : 1;
+
+          this.backTexture = this.createTextureFromCanvas(Cards.renderCardBackCanvas(1024, 1536));
           this.useWebGL = true;
           return;
         } catch (_) {
@@ -878,10 +900,12 @@
     createTextureFromCanvas(srcCanvas) {
       const gl = this.gl;
       const pot = document.createElement('canvas');
-      pot.width = 512;
+      pot.width = 1024;
       pot.height = 1024;
       const pctx = pot.getContext('2d');
-      pctx.drawImage(srcCanvas, 0, 0, 512, 1024);
+      pctx.imageSmoothingEnabled = true;
+      pctx.imageSmoothingQuality = 'high';
+      pctx.drawImage(srcCanvas, 0, 0, 1024, 1024);
 
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -892,6 +916,9 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (this.anisoExt && this.maxAniso > 1) {
+        gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
+      }
       return tex;
     }
 
@@ -1114,6 +1141,9 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (this.anisoExt && this.maxAniso > 1) {
+        gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
+      }
       this.artTextures.set(key, tex);
       return tex;
     }
@@ -1122,7 +1152,7 @@
       if (!card || !card.key) return this.backTexture;
       if (this.useWebGL) {
         if (!this.textures.has(card.key)) {
-          const c = Cards.renderCardFaceCanvas(card, 512, 768);
+          const c = Cards.renderCardFaceCanvas(card, 1024, 1536);
           this.textures.set(card.key, this.createTextureFromCanvas(c));
         }
         return this.textures.get(card.key);
@@ -1288,17 +1318,17 @@
         });
       });
 
-      // 3. Player's drawn card hovering in front of camera
+      // 3. Player's drawn card hovering clear of hand cards across all camera views
       if (state.drawnCard && state.activePlayerId === youId && (state.phase === 'DRAWN_DECISION' || state.phase === 'DRAWN_SWAP_REVEAL')) {
         const id = `__drawn_${state.drawnCard.id}`;
         activeIds.add(id);
         const isSwapReveal = state.phase === 'DRAWN_SWAP_REVEAL';
         this.upsertEntity(id, {
-          pos: [isSwapReveal ? -0.92 : 0, 2.25, 2.45],
-          rotX: this.cameraMode === 'overhead' ? 0.34 : 0.78,
+          pos: isSwapReveal ? [-0.86, 1.72, 1.55] : [0, 1.56, 0.95],
+          rotX: this.cameraMode === 'overhead' ? 0.34 : 0.72,
           rotY: isSwapReveal ? 0.08 : 0,
           rotZ: Math.PI,
-          scale: isSwapReveal ? 1.32 : 1.46,
+          scale: isSwapReveal ? 1.24 : 1.24,
           card: state.drawnCard,
           showFront: true,
           highlight: isSwapReveal ? 2 : 1,
@@ -1372,13 +1402,13 @@
           let targetScale = slot.scale;
 
           if (isSwapRevealCard) {
-            // Chosen hand card lifts cleanly to the right of the drawn card so player sees what they're dropping!
-            targetX = 0.92;
-            targetY = 2.25;
-            targetZ = 2.45;
-            targetRotX = this.cameraMode === 'overhead' ? 0.34 : 0.78;
+            // Chosen hand card lifts cleanly to the right of the drawn card without blocking center piles
+            targetX = 0.86;
+            targetY = 1.72;
+            targetZ = 1.55;
+            targetRotX = this.cameraMode === 'overhead' ? 0.34 : 0.72;
             targetRotY = -0.08;
-            targetScale = 1.32;
+            targetScale = 1.24;
             highlight = 3;
             selectable = true;
             hitAction = { kind: 'CONFIRM_SWAP_DROP' };
@@ -1473,6 +1503,19 @@
       return [g.x, 0.25, g.z];
     }
 
+    getPlayerSlotWorldPos(playerId, cardIndex) {
+      if (!this.gameState || !Number.isInteger(cardIndex)) return this.getSeatWorldPos(playerId);
+      const players = this.gameState.players;
+      const youIdx = Math.max(0, players.findIndex((p) => p.id === this.youId));
+      const pIdx = players.findIndex((p) => p.id === playerId);
+      if (pIdx < 0) return [0, 0.2, 0];
+      const p = players[pIdx];
+      const rel = (pIdx - youIdx + players.length) % players.length;
+      const geom = this.getSeatGeometry(rel, players.length);
+      const t = this.getSlotWorldTransform(geom, Math.max(0, Math.min(cardIndex, p.cards.length - 1)), Math.max(1, p.cards.length), p.id === this.youId);
+      return [t.pos[0], t.pos[1] + 0.05, t.pos[2]];
+    }
+
     getDeckScreenPos() {
       return this.projectToScreen([-1.32, 0.35, 0.42]);
     }
@@ -1486,20 +1529,20 @@
       const rel = (pIdx - youIdx + players.length) % players.length;
       let wx, wz;
       if (rel === 0) {
-        wx = -2.75;
-        wz = 2.65;
+        wx = -3.85;
+        wz = 3.35;
       } else {
         const angle = Math.PI / 2 + (rel / players.length) * Math.PI * 2;
-        const rBadge = 5.45;
+        const rBadge = 6.08;
         wx = rBadge * Math.cos(angle);
         wz = rBadge * Math.sin(angle);
       }
-      const pt = this.projectToScreen([wx, 0.46, wz]);
+      const pt = this.projectToScreen([wx, 0.42, wz]);
       if (!pt) return null;
       const rect = this.cachedRect || this.canvas.getBoundingClientRect();
       return {
-        x: Math.max(rect.left + 72, Math.min(rect.right - 72, pt.x)),
-        y: Math.max(rect.top + 58, Math.min(rect.bottom - 88, pt.y))
+        x: Math.max(rect.left + 84, Math.min(rect.right - 84, pt.x)),
+        y: Math.max(rect.top + 66, Math.min(rect.bottom - 94, pt.y))
       };
     }
 
@@ -1567,37 +1610,39 @@
 
       if (fx.type === 'SWAP_DISCARD') {
         const inEnt = this.entities.get(fx.inCardId);
-        const actorPos = this.getSeatWorldPos(fx.actorId);
-        const inFrom = fx.actorId === this.youId ? [-0.92, 2.25, 2.45] : [actorPos[0], 1.15, actorPos[2]];
+        const actorSlotPos = Number.isInteger(fx.cardIndex) ? this.getPlayerSlotWorldPos(fx.actorId, fx.cardIndex) : this.getSeatWorldPos(fx.actorId);
+        const inFrom = fx.actorId === this.youId ? [-0.86, 1.72, 1.55] : [actorSlotPos[0], 1.15, actorSlotPos[2]];
         if (inEnt) {
           inEnt.pos = [...inFrom];
-          this.flights.push({ id: fx.inCardId, from: [...inFrom], arcHeight: 0.92, delay: 0, elapsed: 0, duration: 0.78, spinY: 0.22 });
+          this.flights.push({ id: fx.inCardId, from: [...inFrom], arcHeight: 0.92, delay: 0, elapsed: 0, duration: 0.80, spinY: 0.22 });
         }
         const discEntId = `__disc_${fx.outCardId}`;
         const discEnt = this.entities.get(discEntId);
         if (discEnt) {
-          const fromPos = fx.actorId === this.youId ? [0.92, 2.25, 2.45] : actorPos;
+          const fromPos = fx.actorId === this.youId ? [0.86, 1.72, 1.55] : actorSlotPos;
           discEnt.pos = [...fromPos];
-          this.flights.push({ id: discEntId, from: [...fromPos], arcHeight: 1.25, delay: 0.14, elapsed: 0, duration: 0.80, spinY: Math.PI * 0.85 });
+          this.flights.push({ id: discEntId, from: [...fromPos], arcHeight: 1.25, delay: 0.14, elapsed: 0, duration: 0.82, spinY: Math.PI * 0.85 });
         }
         return;
       }
 
       if (fx.type === 'CROSS_SWAP') {
-        const actorPos = this.getSeatWorldPos(fx.actorId);
-        const targetPos = this.getSeatWorldPos(fx.targetId);
+        const fromA = Number.isInteger(fx.ownIndex) ? this.getPlayerSlotWorldPos(fx.actorId, fx.ownIndex) : this.getSeatWorldPos(fx.actorId);
+        const fromB = Number.isInteger(fx.targetIndex) ? this.getPlayerSlotWorldPos(fx.targetId, fx.targetIndex) : this.getSeatWorldPos(fx.targetId);
         if (fx.aId) {
           const aEnt = this.entities.get(fx.aId);
           if (aEnt) {
-            aEnt.pos = [...targetPos];
-            this.flights.push({ id: fx.aId, from: [...targetPos], arcHeight: 1.28, delay: 0, elapsed: 0, duration: 0.86, spinY: 0.5 });
+            const originA = (aEnt.pos && (Math.abs(aEnt.pos[0] - fromA[0]) + Math.abs(aEnt.pos[2] - fromA[2]) < 3.5)) ? [...aEnt.pos] : [...fromA];
+            aEnt.pos = [...originA];
+            this.flights.push({ id: fx.aId, from: [...originA], arcHeight: 1.45, delay: 0, elapsed: 0, duration: 0.94, spinY: 0.55 });
           }
         }
         if (fx.bId) {
           const bEnt = this.entities.get(fx.bId);
           if (bEnt) {
-            bEnt.pos = [...actorPos];
-            this.flights.push({ id: fx.bId, from: [...actorPos], arcHeight: 1.28, delay: 0.08, elapsed: 0, duration: 0.86, spinY: -0.5 });
+            const originB = (bEnt.pos && (Math.abs(bEnt.pos[0] - fromB[0]) + Math.abs(bEnt.pos[2] - fromB[2]) < 3.5)) ? [...bEnt.pos] : [...fromB];
+            bEnt.pos = [...originB];
+            this.flights.push({ id: fx.bId, from: [...originB], arcHeight: 1.45, delay: 0.08, elapsed: 0, duration: 0.94, spinY: -0.55 });
           }
         }
         return;
@@ -1616,10 +1661,10 @@
       if (fx.type === 'DISCARD_DRAWN' || fx.type === 'DISCARD_ACTION') {
         const discEntId = `__disc_${fx.cardId}`;
         const discEnt = this.entities.get(discEntId);
-        const from = fx.actorId === this.youId ? [0, 2.25, 2.45] : this.getSeatWorldPos(fx.actorId);
+        const from = fx.actorId === this.youId ? [0, 1.56, 0.95] : this.getSeatWorldPos(fx.actorId);
         if (discEnt) {
           discEnt.pos = [...from];
-          this.flights.push({ id: discEntId, from: [...from], arcHeight: 1.15, delay: 0, elapsed: 0, duration: 0.68, spinY: 0.42 });
+          this.flights.push({ id: discEntId, from: [...from], arcHeight: 1.15, delay: 0, elapsed: 0, duration: 0.72, spinY: 0.42 });
         }
         return;
       }
@@ -1805,7 +1850,7 @@
     }
 
     update(dt) {
-      const dpr = Math.min(1.25, window.devicePixelRatio || 1);
+      const dpr = Math.min(1.85, window.devicePixelRatio || 1);
       const cw = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
       const ch = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
       if (this.canvas.width !== cw || this.canvas.height !== ch) {
@@ -2104,13 +2149,32 @@
       gl.vertexAttribPointer(sPosLoc, 2, gl.FLOAT, false, 0, 0);
 
       gl.uniform1f(sMode, 0.0);
+      if (st && st.deckCount > 1) {
+        Mat4.fromTRSTo(this._matTmp, [-0.90, 0.006, -0.10], 0, 0.02, 0, 0.64, 1, 0.88);
+        gl.uniformMatrix4fv(sModel, false, this._matTmp);
+        gl.uniform4f(sColor, 0, 0, 0, 0.45);
+        gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+      }
+      if (st && st.players) {
+        const players = st.players;
+        const youIdx = Math.max(0, players.findIndex((p) => p.id === this.youId));
+        players.forEach((_, idx) => {
+          const rel = (idx - youIdx + players.length) % players.length;
+          const baseAng = Math.PI / 2 + (rel / players.length) * Math.PI * 2;
+          const cupAng = baseAng + (rel === 0 ? -0.34 : 0.30);
+          Mat4.fromTRSTo(this._matTmp, [4.62 * Math.cos(cupAng) - 0.04, 0.006, 4.62 * Math.sin(cupAng) - 0.04], 0, 0, 0, 0.46, 1, 0.46);
+          gl.uniformMatrix4fv(sModel, false, this._matTmp);
+          gl.uniform4f(sColor, 0, 0, 0, 0.34);
+          gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+        });
+      }
       for (const [, ent] of this.entities) {
         const h = Math.max(0, ent.pos[1]);
         const sx = (0.52 + h * 0.14) * ent.scale;
         const sz = (0.74 + h * 0.16) * ent.scale;
         const ox = -h * 0.10;
         const oz = -h * 0.12;
-        const alpha = Math.max(0.14, 0.48 - h * 0.14);
+        const alpha = Math.max(0.14, 0.50 - h * 0.14);
         Mat4.fromTRSTo(this._matTmp, [ent.pos[0] + ox, 0.008, ent.pos[2] + oz], 0, ent.rotY, 0, sx, 1, sz);
         gl.uniformMatrix4fv(sModel, false, this._matTmp);
         gl.uniform4f(sColor, 0, 0, 0, alpha);

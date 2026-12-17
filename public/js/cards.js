@@ -250,7 +250,7 @@
 
     const words = text.split(' ').filter(Boolean);
     const dir = isBottom ? -1 : 1;
-    const totalSpread = 0.78;
+    const totalSpread = words.length >= 4 ? 1.42 : 1.02;
     const step = words.length > 1 ? totalSpread / (words.length - 1) : 0;
 
     words.forEach((word, idx) => {
@@ -265,6 +265,8 @@
     });
     ctx.restore();
   }
+
+  const CARD_FONT = (weight, px) => `${weight} ${px}px "Cairo", "Segoe UI", Tahoma, Arial, sans-serif`;
 
   function paintThiefIllustration(ctx, cx, cy, s) {
     ctx.save();
@@ -349,13 +351,13 @@
     });
 
     // Label
-    ctx.font = '900 32px "Segoe UI", Tahoma, Arial, sans-serif';
+    ctx.font = CARD_FONT(900, 32);
     ctx.textAlign = 'center';
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 7;
     ctx.strokeStyle = '#091840';
-    ctx.strokeText('الحرامي', 0, 82);
+    ctx.strokeText('الحرامي', 0, 84);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('الحرامي', 0, 82);
+    ctx.fillText('الحرامي', 0, 84);
     ctx.restore();
   }
 
@@ -411,13 +413,13 @@
     drawStar4(ctx, -20, 14, 9, 2.5, '#ffffff');
     drawStar4(ctx, 20, 14, 9, 2.5, '#ffffff');
 
-    ctx.font = '900 32px "Segoe UI", Tahoma, Arial, sans-serif';
+    ctx.font = CARD_FONT(900, 32);
     ctx.textAlign = 'center';
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 7;
     ctx.strokeStyle = '#091840';
-    ctx.strokeText('على كيفك', 0, -48);
+    ctx.strokeText('على كيفك', 0, -50);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('على كيفك', 0, -48);
+    ctx.fillText('على كيفك', 0, -50);
     ctx.restore();
   }
 
@@ -448,15 +450,18 @@
 
     if (isBasOnly) {
       drawMiniCardHand(52, 66, -0.42);
-      ctx.font = '900 42px "Segoe UI", Tahoma, Arial, sans-serif';
+      ctx.font = CARD_FONT(900, 44);
       ctx.textAlign = 'center';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#071436';
+      ctx.strokeText('خد', 12, -26);
+      ctx.strokeText('بس', -18, 18);
       ctx.fillStyle = '#ffffff';
       ctx.fillText('خد', 12, -26);
-      ctx.fillText('بس', -18, 16);
+      ctx.fillText('بس', -18, 18);
     } else {
       drawMiniCardHand(-62, -62, 2.65);
       drawMiniCardHand(62, 62, -0.5);
-      // Curved motion arrows
       ctx.strokeStyle = '#ffd863';
       ctx.lineWidth = 4;
       ctx.setLineDash([7, 6]);
@@ -468,8 +473,13 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.font = '900 38px "Segoe UI", Tahoma, Arial, sans-serif';
+      ctx.font = CARD_FONT(900, 40);
       ctx.textAlign = 'center';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#071436';
+      ctx.strokeText('خد', 48, -32);
+      ctx.strokeText('و', 0, -2);
+      ctx.strokeText('هات', -46, 28);
       ctx.fillStyle = '#ffffff';
       ctx.fillText('خد', 48, -32);
       ctx.fillStyle = '#ffd863';
@@ -520,8 +530,12 @@
     ctx.stroke();
     ctx.restore();
 
-    ctx.font = '900 32px "Segoe UI", Tahoma, Arial, sans-serif';
+    ctx.font = CARD_FONT(900, 34);
     ctx.textAlign = 'center';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#071436';
+    ctx.strokeText('شوف', 42, -56);
+    ctx.strokeText('وبدل', -44, 72);
     ctx.fillStyle = '#ffffff';
     ctx.fillText('شوف', 42, -56);
     ctx.fillText('وبدل', -44, 72);
@@ -538,8 +552,8 @@
     goldGrad.addColorStop(0.5, '#e5a928');
     goldGrad.addColorStop(1, '#9c660c');
 
-    // Top Arabic Title
-    ctx.font = '900 40px "Segoe UI", Tahoma, Arial, sans-serif';
+    // Top Arabic Title (slightly tilted like PDF luxury artwork)
+    ctx.font = CARD_FONT(900, 38);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fff5d6';
 
@@ -669,67 +683,71 @@
     }
 
     // Bottom Golden Pill Banner
-    roundRectPath(ctx, -118, 72, 236, 38, 10);
-    ctx.fillStyle = 'rgba(42, 4, 13, 0.85)';
+    roundRectPath(ctx, -124, 72, 248, 40, 11);
+    ctx.fillStyle = 'rgba(42, 4, 13, 0.90)';
     ctx.fill();
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#eab930';
     ctx.stroke();
-    ctx.font = '800 18.5px "Segoe UI", Tahoma, Arial, sans-serif';
+    ctx.font = CARD_FONT(800, 18);
     ctx.fillStyle = '#ffe9a8';
-    ctx.fillText(bannerText, 0, 96);
+    ctx.fillText(bannerText, 0, 94);
 
     ctx.restore();
   }
 
-  function renderCardFaceCanvas(card, width = 512, height = 768) {
+  function renderCardFaceCanvas(card, width = 768, height = 1152) {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
+    const DESIGN_W = 512;
+    const DESIGN_H = 768;
+    ctx.save();
+    ctx.scale(width / DESIGN_W, height / DESIGN_H);
     const c = getThemeColors(card.theme);
 
     // 1. Base rich radial gradient + border
-    roundRectPath(ctx, 0, 0, width, height, 36);
+    roundRectPath(ctx, 0, 0, DESIGN_W, DESIGN_H, 34);
     ctx.fillStyle = c.outer;
     ctx.fill();
 
     const pad = 22;
-    const innerGrad = ctx.createRadialGradient(width * 0.5, height * 0.42, 30, width * 0.5, height * 0.5, height * 0.65);
+    const innerGrad = ctx.createRadialGradient(DESIGN_W * 0.5, DESIGN_H * 0.42, 30, DESIGN_W * 0.5, DESIGN_H * 0.5, DESIGN_H * 0.65);
     innerGrad.addColorStop(0, c.top);
     innerGrad.addColorStop(0.6, c.mid);
     innerGrad.addColorStop(1, c.bottom);
 
-    roundRectPath(ctx, pad, pad, width - pad * 2, height - pad * 2, 26);
+    roundRectPath(ctx, pad, pad, DESIGN_W - pad * 2, DESIGN_H - pad * 2, 26);
     ctx.fillStyle = innerGrad;
     ctx.fill();
 
-    paintLinenGrain(ctx, width, height, 0.025);
+    paintLinenGrain(ctx, DESIGN_W, DESIGN_H, 0.024);
 
     // 2. Metallic Beveled Inner Frame
-    const frameGrad = ctx.createLinearGradient(0, pad, width, height - pad);
+    const frameGrad = ctx.createLinearGradient(0, pad, DESIGN_W, DESIGN_H - pad);
     frameGrad.addColorStop(0, c.frameHi);
     frameGrad.addColorStop(0.5, c.frame);
     frameGrad.addColorStop(1, c.frameLo);
 
-    roundRectPath(ctx, pad + 10, pad + 10, width - (pad + 10) * 2, height - (pad + 10) * 2, 20);
-    ctx.lineWidth = 7;
+    roundRectPath(ctx, pad + 10, pad + 10, DESIGN_W - (pad + 10) * 2, DESIGN_H - (pad + 10) * 2, 20);
+    ctx.lineWidth = 7.5;
     ctx.strokeStyle = frameGrad;
     ctx.stroke();
 
-    roundRectPath(ctx, pad + 20, pad + 20, width - (pad + 20) * 2, height - (pad + 20) * 2, 14);
+    roundRectPath(ctx, pad + 20, pad + 20, DESIGN_W - (pad + 20) * 2, DESIGN_H - (pad + 20) * 2, 14);
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.38)';
     ctx.stroke();
 
     // 3. Starlight Speckles (matching PDF background dots/stars)
     const rng = mulberry32(hashStr(card.key || 'card'));
-    for (let i = 0; i < 34; i++) {
-      const sx = 52 + rng() * (width - 104);
-      const sy = 64 + rng() * (height - 128);
-      const sr = 1.5 + rng() * 2.8;
-      const col = rng() > 0.45 ? 'rgba(255,255,255,0.75)' : 'rgba(255,216,99,0.75)';
-      if (rng() > 0.78) drawStar4(ctx, sx, sy, sr * 2.2, sr * 0.6, col);
+    for (let i = 0; i < 36; i++) {
+      const sx = 52 + rng() * (DESIGN_W - 104);
+      const sy = 64 + rng() * (DESIGN_H - 128);
+      const sr = 1.4 + rng() * 2.6;
+      const col = rng() > 0.45 ? 'rgba(255,255,255,0.8)' : 'rgba(255,216,99,0.78)';
+      if (rng() > 0.76) drawStar4(ctx, sx, sy, sr * 2.2, sr * 0.6, col);
       else {
         ctx.fillStyle = col;
         ctx.beginPath();
@@ -741,7 +759,7 @@
     // Top & Bottom Scalloped Corner Badges
     const drawBadge = (cy, upsideDown) => {
       ctx.save();
-      ctx.translate(width / 2, cy);
+      ctx.translate(DESIGN_W / 2, cy);
       if (upsideDown) ctx.rotate(Math.PI);
 
       // Shield backing tab
@@ -763,7 +781,7 @@
       ctx.strokeStyle = c.frameHi;
       ctx.stroke();
 
-      ctx.font = `900 ${card.badge.length >= 2 ? 27 : 31}px "Segoe UI", Tahoma, Arial, sans-serif`;
+      ctx.font = CARD_FONT(900, card.badge.length >= 2 ? 26 : 31);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#ffffff';
@@ -771,34 +789,50 @@
       ctx.restore();
     };
     drawBadge(58, false);
-    drawBadge(height - 58, true);
+    drawBadge(DESIGN_H - 58, true);
 
     // 5. Center Artwork
-    const cx = width / 2;
-    const cy = height / 2;
+    const cx = DESIGN_W / 2;
+    const cy = DESIGN_H / 2;
 
     if (card.ramadan) {
       paintRamadanCardIllustration(ctx, cx, cy, 1.35, card.key);
+      ctx.restore();
       return canvas;
     }
 
     switch (card.key) {
       case 'kaab_dayer': {
-        paintOrnamentalSeal(ctx, cx, cy, 118, frameGrad, 'rgba(255,255,255,0.08)');
         ctx.save();
         ctx.translate(cx, cy);
-        ctx.strokeStyle = '#ffd863';
+        // Circular ring of 8 white fanned mini cards (exact PDF match)
+        ctx.beginPath();
+        ctx.arc(0, 0, 118, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fill();
         ctx.lineWidth = 4;
-        for (let a = 0; a < 4; a++) {
-          const ang = (a * Math.PI) / 2 + Math.PI / 4;
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(ang) * 58, Math.sin(ang) * 58);
-          ctx.lineTo(Math.cos(ang) * 90, Math.sin(ang) * 90);
+        ctx.strokeStyle = frameGrad;
+        ctx.stroke();
+        for (let k = 0; k < 8; k++) {
+          const ang = (k / 8) * Math.PI * 2;
+          ctx.save();
+          ctx.rotate(ang);
+          ctx.translate(0, -76);
+          roundRectPath(ctx, -20, -28, 40, 56, 6);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#091840';
           ctx.stroke();
+          ctx.restore();
         }
-        ctx.font = '900 46px "Segoe UI", Tahoma, Arial, sans-serif';
+        ctx.rotate(-0.22);
+        ctx.font = CARD_FONT(900, 52);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
+        ctx.lineWidth = 11;
+        ctx.strokeStyle = '#08163a';
+        ctx.strokeText('كعب داير', 0, 2);
         ctx.fillStyle = '#ffffff';
         ctx.fillText('كعب داير', 0, 2);
         ctx.restore();
@@ -837,10 +871,10 @@
         ctx.strokeStyle = '#091840';
         ctx.stroke();
         ctx.rotate(0.25);
-        ctx.font = '900 54px "Segoe UI", Tahoma, Arial, sans-serif';
+        ctx.font = CARD_FONT(900, 56);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.lineWidth = 9;
+        ctx.lineWidth = 10;
         ctx.strokeStyle = '#091840';
         ctx.strokeText('بصرة', 0, 2);
         ctx.fillStyle = '#ffffff';
@@ -850,29 +884,42 @@
       }
       case 'screwdriver': {
         paintOrnamentalSeal(ctx, cx, cy, 120, frameGrad, 'rgba(0,0,0,0.16)');
+        // Two dark green corner screwdriver silhouettes (per PDF)
+        const drawMiniDriver = (x, y, ang) => {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(ang);
+          ctx.fillStyle = '#053118';
+          roundRectPath(ctx, -7, 10, 14, 34, 6);
+          ctx.fill();
+          ctx.fillRect(-2.5, -28, 5, 40);
+          ctx.restore();
+        };
+        drawMiniDriver(cx - 105, cy - 135, 0.72);
+        drawMiniDriver(cx + 105, cy + 135, -2.42);
         ctx.save();
         ctx.translate(cx, cy);
-        // Crossed screwdrivers
-        ctx.strokeStyle = '#ffd863';
-        ctx.lineWidth = 10;
+        ctx.strokeStyle = '#e7f0f5';
+        ctx.lineWidth = 9;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(-78, 78);
-        ctx.lineTo(78, -78);
+        ctx.moveTo(-78, 72);
+        ctx.lineTo(78, -72);
         ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(-58, -58);
-        ctx.lineTo(58, 58);
+        ctx.moveTo(-56, -54);
+        ctx.lineTo(56, 54);
         ctx.stroke();
 
-        ctx.font = '900 44px "Segoe UI", Tahoma, Arial, sans-serif';
+        ctx.rotate(-0.18);
+        ctx.font = CARD_FONT(900, 48);
         ctx.textAlign = 'center';
-        ctx.lineWidth = 8;
+        ctx.lineWidth = 9;
         ctx.strokeStyle = '#043317';
-        ctx.strokeText('سكرو', 0, -16);
+        ctx.strokeText('سكرو', 0, -18);
         ctx.strokeText('درايفر', 0, 34);
         ctx.fillStyle = '#ffffff';
-        ctx.fillText('سكرو', 0, -16);
+        ctx.fillText('سكرو', 0, -18);
         ctx.fillText('درايفر', 0, 34);
         ctx.restore();
         break;
@@ -882,27 +929,30 @@
         g.addColorStop(0, '#0a5e2c');
         g.addColorStop(1, '#042c14');
         paintOrnamentalSeal(ctx, cx, cy, 118, '#ffd863', g);
-        drawStar5(ctx, cx - 105, cy - 118, 22, 9, '#f7a520');
-        drawStar5(ctx, cx + 108, cy + 115, 22, 9, '#f7a520');
+        drawStar5(ctx, cx - 108, cy - 122, 24, 10, '#f7a520');
+        drawStar5(ctx, cx - 72, cy - 144, 12, 5, '#f7a520');
+        drawStar5(ctx, cx + 108, cy + 116, 24, 10, '#f7a520');
+        drawStar5(ctx, cx + 74, cy + 142, 12, 5, '#f7a520');
 
         ctx.save();
-        ctx.font = '900 132px "Segoe UI", Tahoma, Arial, sans-serif';
+        ctx.translate(cx, cy + 6);
+        ctx.rotate(-0.18);
+        ctx.font = CARD_FONT(900, 134);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.lineWidth = 10;
+        ctx.lineWidth = 11;
         ctx.strokeStyle = '#042c14';
-        ctx.strokeText('-1', cx, cy + 6);
-        const numG = ctx.createLinearGradient(0, cy - 50, 0, cy + 50);
+        ctx.strokeText('-1', 0, 0);
+        const numG = ctx.createLinearGradient(0, -52, 0, 52);
         numG.addColorStop(0, '#ffe473');
         numG.addColorStop(1, '#e87917');
         ctx.fillStyle = numG;
-        ctx.fillText('-1', cx, cy + 6);
+        ctx.fillText('-1', 0, 0);
         ctx.restore();
         break;
       }
       case 'plus_20': {
-        paintOrnamentalSeal(ctx, cx, cy, 118, frameGrad, 'rgba(0,0,0,0.18)');
-        // Candy / penalty icons in corners
+        paintOrnamentalSeal(ctx, cx, cy, 118, frameGrad, 'rgba(0,0,0,0.20)');
         [[-108, -128], [108, 128]].forEach(([dx, dy]) => {
           ctx.save();
           ctx.translate(cx + dx, cy + dy);
@@ -916,23 +966,34 @@
           ctx.restore();
         });
         ctx.save();
-        ctx.font = '900 98px "Segoe UI", Tahoma, Arial, sans-serif';
+        ctx.translate(cx, cy + 4);
+        ctx.rotate(-0.18);
+        ctx.font = CARD_FONT(900, 102);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.lineWidth = 10;
-        ctx.strokeStyle = '#5c060b';
-        ctx.strokeText('+20', cx, cy + 5);
+        ctx.lineWidth = 12;
+        ctx.strokeStyle = '#084c4b';
+        ctx.strokeText('+20', 0, 0);
         ctx.fillStyle = '#ffffff';
-        ctx.fillText('+20', cx, cy + 5);
+        ctx.fillText('+20', 0, 0);
         ctx.restore();
         break;
       }
       case 'red_skrew': {
         paintOrnamentalSeal(ctx, cx, cy, 118, frameGrad, 'rgba(0,0,0,0.16)');
+        // Two small white corner screws (per PDF page 13)
+        [[-116, -155, -0.45], [116, 155, 2.68]].forEach(([dx, dy, ang]) => {
+          ctx.save();
+          ctx.translate(cx + dx, cy + dy);
+          ctx.rotate(ang);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(-10, -20, 20, 6);
+          ctx.fillRect(-4, -14, 8, 30);
+          ctx.restore();
+        });
         ctx.save();
         ctx.translate(cx, cy);
-        // Giant central screw silhouette
-        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.fillStyle = 'rgba(255,255,255,0.94)';
         ctx.beginPath();
         ctx.moveTo(-26, -72);
         ctx.lineTo(26, -72);
@@ -947,7 +1008,6 @@
         ctx.lineTo(-5, 76);
         ctx.closePath();
         ctx.fill();
-        // Screw threads
         ctx.strokeStyle = '#b61018';
         ctx.lineWidth = 4;
         for (let y = -36; y <= 46; y += 18) {
@@ -956,30 +1016,30 @@
           ctx.lineTo(13, y - 7);
           ctx.stroke();
         }
-        ctx.font = '900 62px "Segoe UI", Tahoma, Arial, sans-serif';
+        ctx.rotate(-0.20);
+        ctx.font = CARD_FONT(900, 66);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.lineWidth = 10;
-        ctx.strokeStyle = '#7c070e';
-        ctx.strokeText('سكرو', 0, 2);
+        ctx.lineWidth = 11;
+        ctx.strokeStyle = '#6e070e';
+        ctx.strokeText('سكرو', 0, -22);
         ctx.fillStyle = '#ffffff';
-        ctx.fillText('سكرو', 0, 2);
+        ctx.fillText('سكرو', 0, -22);
         ctx.restore();
         break;
       }
       default: {
-        // Number cards (1..6) and Green Peek cards (7..10)
         paintOrnamentalSeal(ctx, cx, cy, 124, frameGrad, 'rgba(0,0,0,0.16)');
         if (card.subtitle) {
-          drawCurvedText(ctx, card.subtitle, cx, cy, 162, -Math.PI / 2, false, '#ffffff', '900 34px "Segoe UI", Tahoma, Arial, sans-serif');
-          drawCurvedText(ctx, card.subtitle, cx, cy, 162, Math.PI / 2, true, '#ffffff', '900 34px "Segoe UI", Tahoma, Arial, sans-serif');
+          drawCurvedText(ctx, card.subtitle, cx, cy, 166, -Math.PI / 2, false, '#ffffff', CARD_FONT(800, 26));
+          drawCurvedText(ctx, card.subtitle, cx, cy, 166, Math.PI / 2, true, '#ffffff', CARD_FONT(800, 26));
         }
         ctx.save();
-        ctx.font = `900 ${card.title.length >= 2 ? 142 : 176}px "Segoe UI", Tahoma, Arial, sans-serif`;
+        ctx.font = CARD_FONT(900, card.title.length >= 2 ? 142 : 178);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.lineWidth = 10;
-        ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+        ctx.strokeStyle = 'rgba(0,0,0,0.42)';
         ctx.strokeText(card.title, cx, cy + 6);
         ctx.fillStyle = '#ffffff';
         ctx.fillText(card.title, cx, cy + 6);
@@ -988,45 +1048,50 @@
       }
     }
 
+    ctx.restore();
     return canvas;
   }
 
-  function renderCardBackCanvas(width = 512, height = 768) {
+  function renderCardBackCanvas(width = 768, height = 1152) {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
+    const DESIGN_W = 512;
+    const DESIGN_H = 768;
+    ctx.save();
+    ctx.scale(width / DESIGN_W, height / DESIGN_H);
 
     // Deep Burgundy Velvet Card Stock
-    roundRectPath(ctx, 0, 0, width, height, 36);
+    roundRectPath(ctx, 0, 0, DESIGN_W, DESIGN_H, 34);
     ctx.fillStyle = '#360611';
     ctx.fill();
 
     const pad = 22;
-    const bgGrad = ctx.createRadialGradient(width * 0.5, height * 0.45, 20, width * 0.5, height * 0.5, height * 0.65);
+    const bgGrad = ctx.createRadialGradient(DESIGN_W * 0.5, DESIGN_H * 0.45, 20, DESIGN_W * 0.5, DESIGN_H * 0.5, DESIGN_H * 0.65);
     bgGrad.addColorStop(0, '#620c20');
     bgGrad.addColorStop(0.65, '#470917');
     bgGrad.addColorStop(1, '#2c040d');
 
-    roundRectPath(ctx, pad, pad, width - pad * 2, height - pad * 2, 26);
+    roundRectPath(ctx, pad, pad, DESIGN_W - pad * 2, DESIGN_H - pad * 2, 26);
     ctx.fillStyle = bgGrad;
     ctx.fill();
 
-    paintLinenGrain(ctx, width, height, 0.022);
+    paintLinenGrain(ctx, DESIGN_W, DESIGN_H, 0.022);
 
     // Rich Metallic Gold Beveled Frame
-    const goldGrad = ctx.createLinearGradient(0, 0, width, height);
+    const goldGrad = ctx.createLinearGradient(0, 0, DESIGN_W, DESIGN_H);
     goldGrad.addColorStop(0, '#ffe896');
     goldGrad.addColorStop(0.35, '#eab930');
     goldGrad.addColorStop(0.7, '#d19216');
     goldGrad.addColorStop(1, '#ffe27a');
 
-    roundRectPath(ctx, pad + 12, pad + 12, width - (pad + 12) * 2, height - (pad + 12) * 2, 20);
+    roundRectPath(ctx, pad + 12, pad + 12, DESIGN_W - (pad + 12) * 2, DESIGN_H - (pad + 12) * 2, 20);
     ctx.lineWidth = 10;
     ctx.strokeStyle = goldGrad;
     ctx.stroke();
 
-    roundRectPath(ctx, pad + 26, pad + 26, width - (pad + 26) * 2, height - (pad + 26) * 2, 12);
+    roundRectPath(ctx, pad + 26, pad + 26, DESIGN_W - (pad + 26) * 2, DESIGN_H - (pad + 26) * 2, 12);
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = 'rgba(255, 224, 120, 0.48)';
     ctx.stroke();
@@ -1034,7 +1099,7 @@
     // Top & Bottom Scalloped Gold Shields
     const drawShield = (y, flip) => {
       ctx.save();
-      ctx.translate(width / 2, y);
+      ctx.translate(DESIGN_W / 2, y);
       if (flip) ctx.scale(1, -1);
       ctx.beginPath();
       ctx.moveTo(-66, 0);
@@ -1047,11 +1112,11 @@
       ctx.restore();
     };
     drawShield(pad + 14, false);
-    drawShield(height - pad - 14, true);
+    drawShield(DESIGN_H - pad - 14, true);
 
     // Crimson Crescent Moon
     ctx.save();
-    ctx.translate(width / 2, height / 2 - 8);
+    ctx.translate(DESIGN_W / 2, DESIGN_H / 2 - 8);
     ctx.shadowColor = 'rgba(0,0,0,0.6)';
     ctx.shadowBlur = 18;
     ctx.shadowOffsetY = 8;
@@ -1060,7 +1125,6 @@
     moonGrad.addColorStop(0, '#e32234');
     moonGrad.addColorStop(1, '#9b0d19');
 
-    // Crescent via path arc
     ctx.beginPath();
     ctx.arc(0, 0, 118, 0.45 * Math.PI, 1.85 * Math.PI, false);
     ctx.arc(44, -18, 96, 1.72 * Math.PI, 0.56 * Math.PI, true);
@@ -1069,19 +1133,19 @@
     ctx.fill();
     ctx.restore();
 
-    // Glowing Stars around crescent
-    drawStar4(ctx, width / 2 + 52, height / 2 - 74, 16, 4.5, '#ffd863');
-    drawStar4(ctx, width / 2 + 94, height / 2 - 42, 12, 3.5, '#ffe896');
-    drawStar4(ctx, width / 2 - 44, height / 2 + 66, 11, 3, '#ffd863');
+    // Crimson Sparkles around crescent (matching PDF card back)
+    drawStar4(ctx, DESIGN_W / 2 + 52, DESIGN_H / 2 - 74, 16, 4.5, '#e32234');
+    drawStar4(ctx, DESIGN_W / 2 + 94, DESIGN_H / 2 - 42, 12, 3.5, '#e32234');
+    drawStar4(ctx, DESIGN_W / 2 - 44, DESIGN_H / 2 + 66, 11, 3, '#e32234');
 
     // Stylized Golden-Orange Diagonal "سكرو" Logo
     ctx.save();
-    ctx.translate(width / 2, height / 2 + 6);
+    ctx.translate(DESIGN_W / 2, DESIGN_H / 2 + 6);
     ctx.rotate(-0.27);
     ctx.shadowColor = 'rgba(0,0,0,0.72)';
     ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 6;
-    ctx.font = '900 116px "Segoe UI", Tahoma, Arial, sans-serif';
+    ctx.font = CARD_FONT(900, 116);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 14;
@@ -1096,6 +1160,7 @@
     ctx.fillText('سكرو', 0, 0);
     ctx.restore();
 
+    ctx.restore();
     return canvas;
   }
 

@@ -221,6 +221,19 @@
     return { ok: true, penalty: true, matched: false, reason };
   }
 
+  function getDiscardWildAbilities(state) {
+    const seen = new Set();
+    const list = [];
+    for (let i = state.discardPile.length - 1; i >= 0; i--) {
+      const c = state.discardPile[i];
+      if (c && c.ability && c.ability !== 'WILD_ACTION' && !seen.has(c.ability)) {
+        seen.add(c.ability);
+        list.push(c.ability);
+      }
+    }
+    return list;
+  }
+
   function startNextRound(state) {
     state.round += 1;
     state.pauseState = null;
@@ -844,6 +857,10 @@
       return handleTurnTimeout(state);
     }
 
+    if (action.type === 'TOUCH_CARD_FOUL') {
+      return { ok: true, noop: true };
+    }
+
     if (action.type === 'ATTEMPT_BASRA') {
       return handleBasraAttempt(state, playerId, action.cardIndex);
     }
@@ -870,7 +887,7 @@
     const actingPlayer = state.players.find((p) => p.id === playerId);
 
     if (state.phase === 'MESAHARATY_CHALLENGE') {
-      if (['DRAW_DECK', 'DRAW_DISCARD', 'CALL_SKREW', 'SWAP_HAND_CARD', 'CONFIRM_SWAP_DROP', 'DISCARD_DRAWN', 'TOUCH_CARD_FOUL'].includes(action.type)) {
+      if (['DRAW_DECK', 'DRAW_DISCARD', 'CALL_SKREW', 'SWAP_HAND_CARD', 'CONFIRM_SWAP_DROP', 'DISCARD_DRAWN'].includes(action.type)) {
         return givePenaltyCard(state, actingPlayer, 'انتظر مهلة المسحراتي أو أنزل الحرامي');
       }
       return { ok: false, error: 'مهلة المسحراتي جارية' };
@@ -880,13 +897,13 @@
       state.phase === 'ACTION_PENDING' &&
       state.pendingAction &&
       state.pendingAction.playerId !== playerId &&
-      ['DRAW_DECK', 'DRAW_DISCARD', 'CALL_SKREW', 'SWAP_HAND_CARD', 'CONFIRM_SWAP_DROP', 'DISCARD_DRAWN', 'TOUCH_CARD_FOUL'].includes(action.type)
+      ['DRAW_DECK', 'DRAW_DISCARD', 'CALL_SKREW', 'SWAP_HAND_CARD', 'CONFIRM_SWAP_DROP', 'DISCARD_DRAWN'].includes(action.type)
     ) {
       return givePenaltyCard(state, actingPlayer, 'لعب قبل تنفيذ أمر الكارت');
     }
 
     if (active.id !== playerId) {
-      if (['DRAW_DECK', 'DRAW_DISCARD', 'CALL_SKREW', 'SWAP_HAND_CARD', 'CONFIRM_SWAP_DROP', 'DISCARD_DRAWN', 'TOUCH_CARD_FOUL'].includes(action.type)) {
+      if (['DRAW_DECK', 'DRAW_DISCARD', 'CALL_SKREW', 'SWAP_HAND_CARD', 'CONFIRM_SWAP_DROP', 'DISCARD_DRAWN'].includes(action.type)) {
         return givePenaltyCard(state, actingPlayer, 'سحب أو لعب في غير دوره');
       }
       return { ok: false, error: 'ليس دورك' };
@@ -897,9 +914,6 @@
     }
 
     if (state.phase === 'TURN_START') {
-      if (action.type === 'TOUCH_CARD_FOUL') {
-        return givePenaltyCard(state, active, 'لمس كارت بدون إذن');
-      }
 
       if (action.type === 'DRAW_DECK') {
         closeBasraWindow(state);
@@ -958,7 +972,11 @@
 
     if (state.phase === 'DRAWN_DECISION') {
       if (action.type === 'DRAW_DECK' || action.type === 'DRAW_DISCARD') {
-        return givePenaltyCard(state, active, 'سحب ورقة تانية في نفس الدور');
+        // Clicking the other pile on the table drops the drawn card onto discard normally without penalty
+        if ((state.drawnFrom === 'deck' && action.type === 'DRAW_DISCARD') || (state.drawnFrom === 'discard' && action.type === 'DRAW_DECK')) {
+          return applyAction(state, playerId, { type: 'DISCARD_DRAWN' });
+        }
+        return { ok: true, noop: true };
       }
 
       if (action.type === 'SWAP_HAND_CARD') {
@@ -974,22 +992,20 @@
       }
 
       if (action.type === 'DISCARD_DRAWN') {
-        if (state.drawnFrom !== 'deck') {
-          return givePenaltyCard(state, active, 'لازم تبدّل ورقة الأرض');
-        }
         const card = state.drawnCard;
+        const fromDiscard = state.drawnFrom === 'discard';
         state.discardPile.push(card);
         state.drawnCard = null;
         state.drawnFrom = null;
 
-        if (card.ability) {
+        if (!fromDiscard && card.ability) {
           setFx(state, { type: 'DISCARD_ACTION', actorId: active.id, cardId: card.id, ability: card.ability });
           return startCardAbility(state, active, card.ability, card.title);
         }
 
-        openBasraWindow(state, card, active.id);
+        if (!fromDiscard) openBasraWindow(state, card, active.id);
         setFx(state, { type: 'DISCARD_DRAWN', actorId: active.id, cardId: card.id });
-        addLog(state, `${active.name} رمى (${card.title})`);
+        addLog(state, fromDiscard ? `${active.name} أنزل (${card.title}) على الأرض` : `${active.name} رمى (${card.title})`);
         advanceTurn(state);
         return { ok: true };
       }
@@ -1007,14 +1023,14 @@
         return { ok: true };
       }
 
-      if (['DRAW_DECK', 'DRAW_DISCARD', 'SWAP_HAND_CARD', 'TOUCH_CARD_FOUL'].includes(action.type)) {
+      if (['DRAW_DECK', 'DRAW_DISCARD', 'SWAP_HAND_CARD'].includes(action.type)) {
         return givePenaltyCard(state, active, 'إجباري تنزل الكارت على الأرض الأول');
       }
       return { ok: false, error: 'لازم تنزّل الكارت المكشوف على الأرض لإتمام التبديل' };
     }
 
     if (state.phase === 'ACTION_PENDING') {
-      if (['DRAW_DECK', 'DRAW_DISCARD', 'CALL_SKREW', 'TOUCH_CARD_FOUL'].includes(action.type)) {
+      if (['DRAW_DECK', 'DRAW_DISCARD', 'CALL_SKREW'].includes(action.type)) {
         return givePenaltyCard(state, active, 'لعب خطأ قبل إنهاء قدرة الكارت');
       }
       return resolvePendingAction(state, active, action);
@@ -1069,6 +1085,25 @@
       return { ok: true };
     }
 
+    if (ability === 'WILD_ACTION') {
+      const availableAbilities = getDiscardWildAbilities(state);
+      if (availableAbilities.length === 0) {
+        addLog(state, `🃏 ${actor.name} لعب (${sourceTitle || 'على كيفك'}) — لا توجد كروت أكشن على الأرض بعد`);
+        advanceTurn(state);
+        return { ok: true };
+      }
+      state.phase = 'ACTION_PENDING';
+      state.pendingAction = {
+        type: 'WILD_ACTION',
+        playerId: actor.id,
+        step: 'SELECT',
+        availableAbilities,
+        selections: {}
+      };
+      addLog(state, `${actor.name} لعب (${sourceTitle || ABILITY_LABELS[ability]})`);
+      return { ok: true };
+    }
+
     state.phase = 'ACTION_PENDING';
     state.pendingAction = {
       type: ability,
@@ -1087,8 +1122,11 @@
     switch (pa.type) {
       case 'WILD_ACTION': {
         const chosen = action.ability;
-        const allowed = ['PEEK_OWN', 'PEEK_OTHER', 'BLIND_SWAP', 'GIVE_CARD', 'PEEK_AND_SWAP', 'PEEK_ALL', 'FREE_BASRA', 'THIEF_STEAL'];
-        if (!allowed.includes(chosen)) return { ok: false, error: 'قدرة غير صحيحة' };
+        const allowed = Array.isArray(pa.availableAbilities) ? pa.availableAbilities : getDiscardWildAbilities(state);
+        if (!allowed.includes(chosen)) return { ok: false, error: 'اختار حكم من كروت الأكشن اللي نزلت على الأرض فقط' };
+        if (chosen === 'FORCED_SKREW' || chosen === 'DRAW_4_PICK_1') {
+          return startCardAbility(state, actor, chosen, `على كيفك (${ABILITY_LABELS[chosen]})`);
+        }
         pa.type = chosen;
         pa.step = 'SELECT';
         pa.selections = {};
@@ -1230,7 +1268,15 @@
                 title: pa.selections.ownCard.title
               };
             }
-            setFx(state, { type: 'CROSS_SWAP', actorId: actor.id, targetId: target.id, aId, bId });
+            setFx(state, {
+              type: 'CROSS_SWAP',
+              actorId: actor.id,
+              targetId: target.id,
+              ownIndex: pa.selections.ownIdx,
+              targetIndex: pa.selections.targetIdx,
+              aId,
+              bId
+            });
             addLog(state, `🔄 ${actor.name} شاف وبدّل مع ${target.name}`);
           } else {
             addLog(state, `${actor.name} لم يبدّل`);
@@ -1295,7 +1341,15 @@
                 title: gaveCard.title
               };
             }
-            setFx(state, { type: 'CROSS_SWAP', actorId: actor.id, targetId: target.id, aId, bId });
+            setFx(state, {
+              type: 'CROSS_SWAP',
+              actorId: actor.id,
+              targetId: target.id,
+              ownIndex: ownIdx,
+              targetIndex: pa.selections.targetIdx,
+              aId,
+              bId
+            });
             addLog(state, `🥷 ${actor.name} سرق وبدّل مع ${target.name}`);
           } else {
             addLog(state, `${actor.name} لم يسرق`);
@@ -1400,10 +1454,20 @@
   function swapSlots(playerA, idxA, playerB, idxB) {
     const cardA = playerA.cards[idxA];
     const cardB = playerB.cards[idxB];
-    playerA.cards[idxA] = makeCardSlot(cardB, false);
-    playerB.cards[idxB] = makeCardSlot(cardA, false);
-    delete playerA.knownMap[idxA];
-    delete playerB.knownMap[idxB];
+    const revA = !!(cardB && cardB.revealedToAll);
+    const revB = !!(cardA && cardA.revealedToAll);
+    playerA.cards[idxA] = makeCardSlot(cardB, revA);
+    playerB.cards[idxB] = makeCardSlot(cardA, revB);
+    if (revA) {
+      playerA.knownMap[idxA] = { key: cardB.key, value: cardB.value, title: cardB.title };
+    } else {
+      delete playerA.knownMap[idxA];
+    }
+    if (revB) {
+      playerB.knownMap[idxB] = { key: cardA.key, value: cardA.value, title: cardA.title };
+    } else {
+      delete playerB.knownMap[idxB];
+    }
   }
 
   function rebuildMemoryAfterRemoval(player, removedIdx) {
@@ -1581,75 +1645,72 @@
       }
     }
 
-    // 2. TURN_START: Cunning Skrew decision OR tactical draw
+    // 2. TURN_START: Cunning Skrew decision (ONLY when score <= 2) OR tactical draw
     if (state.phase === 'TURN_START') {
       const knownIndices = Object.keys(bot.knownMap).map(Number);
       const knownCount = knownIndices.length;
       const allKnown = knownCount >= bot.cards.length;
       const exactKnownSum = knownIndices.reduce((s, i) => s + (bot.knownMap[i]?.value || 0), 0);
-      const est = estimateBotHandScore(bot);
-
-      const minTurnsBeforeSkrew = Math.max(6, state.players.length * 2);
-      const maxSkrewScore = bot.difficulty === 'easy' ? 7 : (bot.cards.length <= 2 ? 4 : 5);
       const minOppEst = oppStats.length > 0 ? Math.min(...oppStats.map((o) => o.est)) : 99;
       const someoneAboutToEmpty = oppStats.some((o) => o.opp.cards.length <= 1);
-      const safeMargin = bot.difficulty === 'hard' ? 2.5 : (bot.difficulty === 'medium' ? 1.8 : 0.8);
+      const safeMargin = bot.difficulty === 'hard' ? 2.5 : (bot.difficulty === 'medium' ? 1.5 : 0.5);
 
       const canCallConfidentSkrew = (
         state.skrewCallerIndex === null &&
-        !someoneAboutToEmpty &&
-        state.turnCount >= minTurnsBeforeSkrew &&
-        (bot.difficulty === 'easy' ? knownCount >= Math.max(2, bot.cards.length - 1) : allKnown) &&
-        (allKnown ? exactKnownSum : est) <= maxSkrewScore &&
-        (allKnown ? exactKnownSum : est) <= minOppEst - safeMargin
-      );
-
-      // Emergency ultra-strong low hand (e.g. <= 1 point across <= 2 cards after 1st full round)
-      const ultraLockSkrew = (
-        state.skrewCallerIndex === null &&
-        state.turnCount >= state.players.length + 2 &&
+        state.turnCount >= state.players.length &&
         allKnown &&
-        bot.cards.length <= 2 &&
-        exactKnownSum <= 1 &&
-        minOppEst >= 4
+        exactKnownSum <= 2 &&
+        !someoneAboutToEmpty &&
+        exactKnownSum <= minOppEst - safeMargin
       );
 
-      if (canCallConfidentSkrew || ultraLockSkrew) {
+      if (canCallConfidentSkrew) {
         return { type: 'CALL_SKREW' };
       }
 
       const topDiscard = state.discardPile[state.discardPile.length - 1];
       const worstIdx = findWorstKnownOrRandomIndex(bot);
-      const worstVal = bot.knownMap[worstIdx] ? bot.knownMap[worstIdx].value : 6;
-      if (topDiscard && !topDiscard.ability && topDiscard.value <= 2 && topDiscard.value < worstVal - 1) {
+      const worstVal = bot.knownMap[worstIdx] ? bot.knownMap[worstIdx].value : 6.2;
+      if (topDiscard && !topDiscard.ability && topDiscard.value <= 2 && topDiscard.value < worstVal) {
         return { type: 'DRAW_DISCARD' };
       }
       return { type: 'DRAW_DECK' };
     }
 
-    // 3. DRAWN_DECISION: Maximize abilities & drop high values cleanly
+    // 3. DRAWN_DECISION: Maximize abilities & shed high/unknown values smartly
     if (state.phase === 'DRAWN_DECISION') {
       const card = state.drawnCard;
       const worstIdx = findWorstKnownOrRandomIndex(bot);
       const worstVal = bot.knownMap[worstIdx] ? bot.knownMap[worstIdx].value : 6.2;
+      const firstUnknown = bot.cards.findIndex((_, i) => !bot.knownMap[i]);
 
       if (state.drawnFrom === 'discard') {
-        return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
-      }
-
-      // Always discard ability cards if we get strategic value or they carry high points (>= 7),
-      // unless our worst known hand card is huge (>= 10) and ability card is low value!
-      if (card.ability && (card.value >= 7 || worstVal <= 6 || card.ability === 'FORCED_SKREW')) {
-        // Don't drop Forced Skrew recklessly if our own score is high (>= 7)!
-        if (card.ability === 'FORCED_SKREW' && estimateBotHandScore(bot) >= 7) {
-          if (worstVal >= 8) return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
+        if (card.value < worstVal) {
+          return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
         }
         return { type: 'DISCARD_DRAWN' };
       }
 
-      // If drawn card strictly improves worst slot (and keep <= 2 cards!)
+      // Discard action cards for tactical gain (unless we have a giant >=15 card and low ability value, or Forced Skrew with high score!)
+      if (card.ability) {
+        if (card.ability === 'FORCED_SKREW') {
+          const allKnown = Object.keys(bot.knownMap).length >= bot.cards.length;
+          const myEst = allKnown ? Object.values(bot.knownMap).reduce((s, m) => s + m.value, 0) : estimateBotHandScore(bot);
+          if (myEst <= 2) return { type: 'DISCARD_DRAWN' };
+          return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
+        }
+        if (worstVal >= 20 && card.value <= 10) {
+          return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
+        }
+        return { type: 'DISCARD_DRAWN' };
+      }
+
+      // If drawn card is low (<= 3) and strictly beats worst slot OR clears an unknown slot safely
       if (card.value < worstVal) {
         return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
+      }
+      if (card.value <= 1 && firstUnknown >= 0) {
+        return { type: 'SWAP_HAND_CARD', cardIndex: firstUnknown };
       }
       return { type: 'DISCARD_DRAWN' };
     }
@@ -1684,15 +1745,27 @@
 
       switch (pa.type) {
         case 'WILD_ACTION': {
-          if (worstOwnVal >= 10 && dangerOpp) {
-            return { type: 'ACTION_SELECT', ability: dangerOpp.opp.cards.length <= 2 ? 'GIVE_CARD' : 'FREE_BASRA' };
+          const avail = Array.isArray(pa.availableAbilities) ? pa.availableAbilities : [];
+          const pick = (ab) => (avail.includes(ab) ? ab : null);
+          if (worstOwnVal >= 10 && dangerOpp && dangerOpp.opp.cards.length <= 2 && pick('GIVE_CARD')) {
+            return { type: 'ACTION_SELECT', ability: 'GIVE_CARD' };
           }
-          if (oppStats.some((o) => o.lowestKnownIdx >= 0 && o.lowestKnownVal <= 2 && o.lowestKnownVal < worstOwnVal)) {
+          if (worstOwnVal >= 8 && pick('FREE_BASRA')) {
+            return { type: 'ACTION_SELECT', ability: 'FREE_BASRA' };
+          }
+          if (oppStats.some((o) => o.lowestKnownIdx >= 0 && o.lowestKnownVal <= 2 && o.lowestKnownVal < worstOwnVal) && pick('THIEF_STEAL')) {
             return { type: 'ACTION_SELECT', ability: 'THIEF_STEAL' };
           }
-          if (hasUnknownOwn) return { type: 'ACTION_SELECT', ability: 'PEEK_OWN' };
-          if (worstOwnVal >= 6) return { type: 'ACTION_SELECT', ability: 'FREE_BASRA' };
-          return { type: 'ACTION_SELECT', ability: 'PEEK_AND_SWAP' };
+          if (hasUnknownOwn && pick('PEEK_OWN')) return { type: 'ACTION_SELECT', ability: 'PEEK_OWN' };
+          if (pick('PEEK_AND_SWAP')) return { type: 'ACTION_SELECT', ability: 'PEEK_AND_SWAP' };
+          if (pick('THIEF_STEAL')) return { type: 'ACTION_SELECT', ability: 'THIEF_STEAL' };
+          if (pick('FREE_BASRA')) return { type: 'ACTION_SELECT', ability: 'FREE_BASRA' };
+          if (pick('DRAW_4_PICK_1')) return { type: 'ACTION_SELECT', ability: 'DRAW_4_PICK_1' };
+          if (pick('PEEK_ALL')) return { type: 'ACTION_SELECT', ability: 'PEEK_ALL' };
+          if (pick('PEEK_OTHER')) return { type: 'ACTION_SELECT', ability: 'PEEK_OTHER' };
+          if (pick('BLIND_SWAP')) return { type: 'ACTION_SELECT', ability: 'BLIND_SWAP' };
+          if (pick('REVEAL_PLAYER')) return { type: 'ACTION_SELECT', ability: 'REVEAL_PLAYER' };
+          return { type: 'ACTION_SELECT', ability: avail[0] };
         }
         case 'PEEK_OWN': {
           let unkIdx = bot.cards.findIndex((_, i) => !bot.knownMap[i]);
@@ -1794,6 +1867,7 @@
             type: state.pendingAction.type,
             playerId: state.pendingAction.playerId,
             step: state.pendingAction.step,
+            availableAbilities: state.pendingAction.playerId === viewerId ? state.pendingAction.availableAbilities : undefined,
             options: state.pendingAction.playerId === viewerId ? state.pendingAction.options : undefined,
             selections: state.pendingAction.playerId === viewerId ? state.pendingAction.selections : undefined
           }

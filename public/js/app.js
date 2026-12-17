@@ -583,6 +583,13 @@
 
     if (hit.kind === 'DECK') {
       if (!isActiveGameplayPhase()) return;
+      if (isMyTurnInPhase('DRAWN_DECISION')) {
+        if (currentState.drawnFrom === 'discard') {
+          SFX.flip();
+          client.sendAction({ type: 'DISCARD_DRAWN' });
+        }
+        return;
+      }
       if (isMyTurnInPhase('TURN_START')) SFX.draw();
       client.sendAction({ type: 'DRAW_DECK' });
       return;
@@ -595,7 +602,8 @@
         client.sendAction({ type: 'CONFIRM_SWAP_DROP' });
         return;
       }
-      if (isMyTurnInPhase('DRAWN_DECISION') && currentState.drawnFrom === 'discard') {
+      if (isMyTurnInPhase('DRAWN_DECISION')) {
+        SFX.flip();
         client.sendAction({ type: 'DISCARD_DRAWN' });
         return;
       }
@@ -654,10 +662,6 @@
     if (hit.kind === 'COUNTER_MESAHARATY') {
       client.sendAction({ type: 'COUNTER_MESAHARATY_THIEF', cardIndex: hit.cardIndex });
       return;
-    }
-
-    if (hit.kind === 'FOUL_TOUCH') {
-      client.sendAction({ type: 'TOUCH_CARD_FOUL' });
     }
   }
 
@@ -773,9 +777,6 @@
             const picked = actionPickState.ownIndex === cIdx;
             return { highlight: picked ? 2 : 1, selectable: true, hitAction: { kind: 'ACTION_SELF', cardIndex: cIdx } };
           }
-          if (isActiveGameplayPhase()) {
-            return { highlight: 0, selectable: false, hitAction: { kind: 'FOUL_TOUCH', cardIndex: cIdx } };
-          }
           return null;
         }
 
@@ -836,8 +837,11 @@
     const showSwapDrop = isMyTurnInPhase('DRAWN_SWAP_REVEAL');
     $('btn-confirm-swap-drop').classList.toggle('hidden', !showSwapDrop);
 
-    const showDiscardBtn = isMyTurnInPhase('DRAWN_DECISION') && st.drawnFrom === 'deck';
+    const showDiscardBtn = isMyTurnInPhase('DRAWN_DECISION');
     $('btn-discard-drawn').classList.toggle('hidden', !showDiscardBtn);
+    if (showDiscardBtn) {
+      $('btn-discard-drawn').textContent = st.drawnFrom === 'discard' ? '⬇️ أنزل ع الأرض' : '🗑️ ارمي ع الأرض';
+    }
 
     const canSkrew = isMyTurnInPhase('TURN_START') && st.skrewCallerId === null && st.turnCount >= st.players.length;
     $('btn-call-skrew').classList.toggle('hidden', !canSkrew);
@@ -1076,18 +1080,23 @@
     }
 
     if (pa && pa.type === 'WILD_ACTION') {
-      const choices = [
-        ['PEEK_OWN', '👁️ بص في ورقتك'],
-        ['PEEK_OTHER', '🕵️ بص في ورقة غيرك'],
-        ['BLIND_SWAP', '🔄 خد وهات'],
-        ['GIVE_CARD', '🎁 خد بس'],
-        ['PEEK_AND_SWAP', '👀 شوف وبدل'],
-        ['PEEK_ALL', '🎡 كعب داير'],
-        ['FREE_BASRA', '⚡ بصرة مجانية'],
-        ['THIEF_STEAL', '🥷 الحرامي']
-      ];
+      const WILD_LABELS = {
+        PEEK_OWN: '👁️ بص في ورقتك',
+        PEEK_OTHER: '🕵️ بص في ورقة غيرك',
+        BLIND_SWAP: '🔄 خد وهات',
+        GIVE_CARD: '🎁 خد بس',
+        PEEK_AND_SWAP: '👀 شوف وبدل',
+        PEEK_ALL: '🎡 كعب داير',
+        FREE_BASRA: '⚡ بصرة مجانية',
+        THIEF_STEAL: '🥷 الحرامي',
+        REVEAL_PLAYER: '💣 المدفع (كشف لاعب)',
+        DRAW_4_PICK_1: '🥣 الخشاف (اسحب ٤)',
+        FORCED_SKREW: '🥁 المسحراتي (سكرو إجباري)'
+      };
+      const allowed = Array.isArray(pa.availableAbilities) ? pa.availableAbilities : [];
+      const choices = allowed.map((ab) => [ab, WILD_LABELS[ab] || ab]);
       openModal(`
-        <h3>🃏 على كيفك</h3>
+        <h3>🃏 على كيفك (من كروت الأكشن اللي على الأرض)</h3>
         <div class="choice-grid">
           ${choices.map(([ab, label]) => `<button class="btn btn-maroon wild-btn" data-ab="${ab}">${label}</button>`).join('')}
         </div>

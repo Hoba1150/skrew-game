@@ -71,11 +71,38 @@ function testMandatorySwapRevealAndFoulPenalties() {
   });
   Engine.forceStartAfterPeek(state);
 
-  // 1. Out-of-turn draw adds +1 penalty card to P2
+  // 1. Touching non-selectable card gives NO foul penalty
+  const p2LenBefore = state.players[1].cards.length;
+  const touchRes = Engine.applyAction(state, 'p2', { type: 'TOUCH_CARD_FOUL' });
+  assert.equal(touchRes.ok, true);
+  assert.equal(touchRes.noop, true);
+  assert.equal(state.players[1].cards.length, p2LenBefore, 'Card touch must not add penalty');
+
+  // 1b. Out-of-turn real draw adds +1 penalty card to P2
   const outRes = Engine.applyAction(state, 'p2', { type: 'DRAW_DECK' });
   assert.equal(outRes.ok, true);
   assert.equal(outRes.penalty, true);
-  assert.equal(state.players[1].cards.length, 5);
+  assert.equal(state.players[1].cards.length, p2LenBefore + 1);
+
+  // 1c. Drawing from deck and clicking the other center pile (discard) drops drawn card with NO penalty
+  const p1LenBefore = state.players[0].cards.length;
+  assert.equal(Engine.applyAction(state, 'p1', { type: 'DRAW_DECK' }).ok, true);
+  const dropOtherDeckRes = Engine.applyAction(state, 'p1', { type: 'DRAW_DISCARD' });
+  assert.equal(dropOtherDeckRes.ok, true);
+  assert.notEqual(dropOtherDeckRes.penalty, true, 'Clicking other pile after drawing must not penalize');
+  assert.equal(state.players[0].cards.length, p1LenBefore);
+  assert.equal(state.currentPlayerIndex, 1);
+
+  // Drawing from discard and clicking the other pile (deck) returns it to discard with NO penalty
+  state.currentPlayerIndex = 0;
+  state.phase = 'TURN_START';
+  assert.equal(Engine.applyAction(state, 'p1', { type: 'DRAW_DISCARD' }).ok, true);
+  const dropOtherDiscRes = Engine.applyAction(state, 'p1', { type: 'DRAW_DECK' });
+  assert.equal(dropOtherDiscRes.ok, true);
+  assert.notEqual(dropOtherDiscRes.penalty, true, 'Clicking other pile after drawing discard must not penalize');
+  assert.equal(state.players[0].cards.length, p1LenBefore);
+  state.currentPlayerIndex = 0;
+  state.phase = 'TURN_START';
 
   // 2. Drawn card -> SWAP_HAND_CARD reveals chosen hand card (DRAWN_SWAP_REVEAL) and requires mandatory drop
   assert.equal(Engine.applyAction(state, 'p1', { type: 'DRAW_DECK' }).ok, true);
@@ -353,7 +380,7 @@ function testSmartBotAiSkrewPatience() {
   const earlyAct = Engine.computeBotAction(state, 'b1');
   assert.notEqual(earlyAct.type, 'CALL_SKREW', 'Pro bot must never call Skrew recklessly early on');
 
-  // Later in round with ALL cards known and ultra-low hand (3 points vs avg opponents ~19) -> confidently calls Skrew!
+  // Bot has score 3 (> 2) -> must NOT call Skrew under <= 2 strict rule!
   state.turnCount = 8;
   state.players[0].cards = [{ ...n1 }, { ...n1 }, { ...n1 }];
   state.players[0].knownMap = {
@@ -361,8 +388,69 @@ function testSmartBotAiSkrewPatience() {
     1: { key: 'n1', value: 1, title: '1' },
     2: { key: 'n1', value: 1, title: '1' }
   };
+  const scoreThreeAct = Engine.computeBotAction(state, 'b1');
+  assert.notEqual(scoreThreeAct.type, 'CALL_SKREW', 'Bot must not call Skrew above 2 points');
+
+  // Later in round with ALL cards known and ultra-low hand (<= 2 points) -> confidently calls Skrew!
+  state.players[0].cards = [{ ...n1 }, { ...n1 }];
+  state.players[0].knownMap = {
+    0: { key: 'n1', value: 1, title: '1' },
+    1: { key: 'n1', value: 1, title: '1' }
+  };
   const confidentAct = Engine.computeBotAction(state, 'b1');
-  assert.equal(confidentAct.type, 'CALL_SKREW', 'Pro bot calls Skrew when confident it holds lowest hand');
+  assert.equal(confidentAct.type, 'CALL_SKREW', 'Pro bot calls Skrew when confirmed hand is <= 2');
+}
+
+function testWildDiscardOnlyAndCannonPersistence() {
+  const state = Engine.createGame({
+    players: [
+      { id: 'p1', name: 'P1', isBot: false },
+      { id: 'p2', name: 'P2', isBot: false }
+    ],
+    initialStarterIndex: 0,
+    multiplierRound: 5
+  });
+  Engine.forceStartAfterPeek(state);
+
+  const deckAll = Cards.buildDeck({ includeRamadan: true });
+  const alaKefak = deckAll.find((c) => c.key === 'ala_kefak');
+  const p7 = deckAll.find((c) => c.key === 'p7');
+  const blindSwap = deckAll.find((c) => c.key === 'khod_w_hat');
+  const cannon = deckAll.find((c) => c.key === 'ramadan_cannon');
+
+  // Discard contains only p7 (PEEK_OWN); BLIND_SWAP / FREE_BASRA are NOT on discard!
+  state.discardPile = [{ ...p7 }];
+  state.drawnCard = { ...alaKefak };
+  state.drawnFrom = 'deck';
+  state.phase = 'DRAWN_DECISION';
+  assert.equal(Engine.applyAction(state, 'p1', { type: 'DISCARD_DRAWN' }).ok, true);
+  assert.equal(state.phase, 'ACTION_PENDING');
+  assert.deepEqual(state.pendingAction.availableAbilities, ['PEEK_OWN']);
+  assert.equal(Engine.applyAction(state, 'p1', { type: 'ACTION_SELECT', ability: 'FREE_BASRA' }).ok, false, 'Cannot pick unplayed ability');
+  assert.equal(Engine.applyAction(state, 'p1', { type: 'ACTION_SELECT', ability: 'PEEK_OWN' }).ok, true);
+  assert.equal(Engine.applyAction(state, 'p1', { type: 'ACTION_SELECT', cardIndex: 0 }).ok, true);
+
+  // Cannon flips all of P1's cards face-up for the whole round, even if one is later swapped to P2!
+  state.currentPlayerIndex = 1;
+  state.phase = 'TURN_START';
+  state.drawnCard = { ...cannon };
+  state.drawnFrom = 'deck';
+  state.phase = 'DRAWN_DECISION';
+  Engine.applyAction(state, 'p2', { type: 'DISCARD_DRAWN' });
+  Engine.applyAction(state, 'p2', { type: 'ACTION_SELECT', targetPlayerId: 'p1' });
+  assert.ok(state.players[0].cards.every((c) => c.revealedToAll === true), 'All P1 cards revealed by Cannon');
+
+  const swappedCannonCardId = state.players[0].cards[0].id;
+  state.currentPlayerIndex = 0;
+  state.phase = 'DRAWN_DECISION';
+  state.drawnCard = { ...blindSwap };
+  state.drawnFrom = 'deck';
+  Engine.applyAction(state, 'p1', { type: 'DISCARD_DRAWN' });
+  Engine.applyAction(state, 'p1', { type: 'ACTION_SELECT', ownIndex: 0, targetPlayerId: 'p2', targetIndex: 1 });
+  assert.equal(state.players[1].cards[1].id, swappedCannonCardId);
+  assert.equal(state.players[1].cards[1].revealedToAll, true, 'Cannon-flipped card stays face-up all round even after swap');
+  const view1 = Engine.sanitizeForPlayer(state, 'p1');
+  assert.equal(view1.players[1].cards[1].hidden, false, 'Cannon-flipped card stays visible in player views');
 }
 
 function testMesaharatyThiefCounterAndDrinkMenu() {
@@ -621,6 +709,8 @@ async function testWebSocketServer() {
   console.log('PASS: testMesaharatyThiefCounterAndDrinkMenu');
   testSmartBotAiSkrewPatience();
   console.log('PASS: testSmartBotAiSkrewPatience');
+  testWildDiscardOnlyAndCannonPersistence();
+  console.log('PASS: testWildDiscardOnlyAndCannonPersistence');
   testBotSimulationFullRound();
   console.log('PASS: testBotSimulationFullRound');
   await testWebSocketServer();
