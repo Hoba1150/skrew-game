@@ -447,12 +447,27 @@
       vec4 tex = uUseTex > 0.5 ? texture2D(uTex, vUv) : uSolidColor;
       if (uUseTex > 0.5 && tex.a < 0.15) discard;
 
+      if (uHighlight < -1.5) {
+        // Realistic transparent crystal glass shader with Fresnel rim & glossy specular
+        float glassFresnel = pow(1.0 - max(abs(dot(N, V)), 0.0), 2.1);
+        float streak = exp(-pow((vUv.x - 0.28) * 9.0, 2.0)) * 0.28 + exp(-pow((vUv.x - 0.72) * 14.0, 2.0)) * 0.14;
+        vec3 glassCol = mix(uSolidColor.rgb, vec3(0.95, 0.98, 1.0), glassFresnel * 0.75 + spec * 0.65 + streak);
+        float glassAlpha = clamp(uSolidColor.a * 0.45 + glassFresnel * 0.55 + spec * 0.42 + streak * 0.3, 0.16, 0.92);
+        gl_FragColor = vec4(glassCol, glassAlpha);
+        return;
+      }
+
       if (uHighlight < -0.5) {
-        // Soft billowing volumetric smoke/steam puff sprite
-        float dist = length(vUv - 0.5) * 2.0;
-        float puff = smoothstep(1.0, 0.0, dist);
-        puff = puff * puff;
-        gl_FragColor = vec4(uSolidColor.rgb, uSolidColor.a * puff);
+        // Wispy multi-layered translucent smoke/steam puff
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        float ang = atan(p.y, p.x);
+        float wisp = 0.82 + 0.18 * sin(ang * 3.0 + uTime * 2.1) * cos(r * 5.0 - uTime * 1.4);
+        float d = r / wisp;
+        float puff = smoothstep(1.0, 0.05, d);
+        puff = pow(puff, 1.85);
+        vec3 smokeCol = mix(vec3(0.76, 0.80, 0.86), vec3(0.96, 0.97, 0.99), puff);
+        gl_FragColor = vec4(smokeCol, uSolidColor.a * puff);
         return;
       }
 
@@ -835,19 +850,22 @@
           this.pedestalCapMesh = buildCylinderMesh(gl, 2.2, 0.75, 0.35, 24);
           this.pedestalFootMesh = buildBoxMesh(gl, 4.4, 0.24, 0.65);
 
-          // Proportional Real-World 3D Cups, Ashtray, Cigarette & Shisha Mouthpiece
+          // Proportional Real-World 3D Cups, Ashtray, Cigarette & Rigid Shisha Hose
           this.trayMesh = buildCylinderMesh(gl, 0.72, 0.66, 0.05, 24);
-          this.cupMesh = buildCylinderMesh(gl, 0.14, 0.11, 0.28, 18);
-          this.cupTallMesh = buildCylinderMesh(gl, 0.145, 0.11, 0.42, 18);
-          this.cupLiquidMesh = buildCylinderMesh(gl, 0.12, 0.095, 0.26, 18);
-          this.cupHandleMesh = buildBoxMesh(gl, 0.04, 0.15, 0.10);
-          this.strawMesh = buildCylinderMesh(gl, 0.018, 0.018, 0.36, 8);
-          this.saucerMesh = buildCylinderMesh(gl, 0.22, 0.15, 0.03, 18);
-          this.ashtrayMesh = buildCylinderMesh(gl, 0.24, 0.19, 0.06, 18);
-          this.ashtrayInnerMesh = buildCylinderMesh(gl, 0.19, 0.17, 0.04, 18);
-          this.cigBodyMesh = buildCylinderMesh(gl, 0.022, 0.022, 0.24, 10);
-          this.cigFilterMesh = buildCylinderMesh(gl, 0.023, 0.023, 0.08, 10);
-          this.cigEmberMesh = buildCylinderMesh(gl, 0.023, 0.020, 0.035, 10);
+          this.cupMesh = buildCylinderMesh(gl, 0.20, 0.15, 0.38, 22);
+          this.cupTallMesh = buildCylinderMesh(gl, 0.20, 0.15, 0.54, 22);
+          this.cupLiquidMesh = buildCylinderMesh(gl, 0.175, 0.132, 0.34, 20);
+          this.cupHandleMesh = buildBoxMesh(gl, 0.05, 0.20, 0.13);
+          this.strawMesh = buildCylinderMesh(gl, 0.022, 0.022, 0.44, 10);
+          this.saucerMesh = buildCylinderMesh(gl, 0.30, 0.21, 0.035, 22);
+          this.ashtrayMesh = buildCylinderMesh(gl, 0.26, 0.21, 0.065, 20);
+          this.ashtrayInnerMesh = buildCylinderMesh(gl, 0.21, 0.18, 0.045, 20);
+          this.cigBodyMesh = buildCylinderMesh(gl, 0.024, 0.024, 0.26, 12);
+          this.cigFilterMesh = buildCylinderMesh(gl, 0.025, 0.025, 0.085, 12);
+          this.cigEmberMesh = buildCylinderMesh(gl, 0.025, 0.021, 0.038, 12);
+          this.shishaGripMesh = buildCylinderMesh(gl, 0.055, 0.042, 0.42, 14);
+          this.shishaTipMesh = buildCylinderMesh(gl, 0.022, 0.038, 0.20, 12);
+          this.shishaPipeMesh = buildCylinderMesh(gl, 0.036, 0.038, 1.35, 12);
           this.smokeSpriteMesh = this.buildWallQuadMesh(gl, 1.0, 1.0);
           this.lanternMesh = buildCylinderMesh(gl, 0.28, 0.20, 0.72, 6);
           this.lampPoleMesh = buildCylinderMesh(gl, 0.09, 0.12, 5.2, 12);
@@ -2059,26 +2077,27 @@
         if (!sm.exhaled && pNorm >= 0.48) {
           sm.exhaled = true;
           const isSelf = pid === this.youId;
-          const baseOrigin = isSelf
-            ? [this.camEye[0] * 0.45, this.camEye[1] - 1.35, this.camEye[2] - 2.3]
-            : this.getSeatWorldPos(pid);
-          const count = sm.kind === 'shisha' ? 22 : 12;
+          const m = this.getCameraMouthBasis();
+          const baseOrigin = isSelf ? m.mouthPos : this.getSeatWorldPos(pid);
+          const count = sm.kind === 'shisha' ? 24 : 14;
           for (let i = 0; i < count; i++) {
             this.smokePlumes.push({
               pos: [
-                baseOrigin[0] + (Math.random() - 0.5) * 0.25,
-                baseOrigin[1] + (Math.random() - 0.5) * 0.15,
-                baseOrigin[2] + (Math.random() - 0.5) * 0.25
+                baseOrigin[0] + (Math.random() - 0.5) * 0.16,
+                baseOrigin[1] + (Math.random() - 0.5) * 0.08,
+                baseOrigin[2] + (Math.random() - 0.5) * 0.16
               ],
-              vel: [
-                (Math.random() - 0.5) * 0.65,
-                0.42 + Math.random() * 0.55,
-                isSelf ? (-0.95 - Math.random() * 0.75) : (Math.random() - 0.5) * 0.5
-              ],
+              vel: isSelf
+                ? [
+                    m.fwd[0] * (1.2 + Math.random() * 0.7) + (Math.random() - 0.5) * 0.45,
+                    m.fwd[1] * (1.2 + Math.random() * 0.7) + 0.35 + Math.random() * 0.35,
+                    m.fwd[2] * (1.2 + Math.random() * 0.7) + (Math.random() - 0.5) * 0.45
+                  ]
+                : [(Math.random() - 0.5) * 0.55, 0.42 + Math.random() * 0.45, (Math.random() - 0.5) * 0.55],
               age: 0,
-              life: 1.65 + Math.random() * 0.95,
-              size: (sm.kind === 'shisha' ? 0.34 : 0.20) + Math.random() * 0.25,
-              maxAlpha: sm.kind === 'shisha' ? 0.42 : 0.30
+              life: 1.75 + Math.random() * 0.95,
+              size: (sm.kind === 'shisha' ? 0.28 : 0.16) + Math.random() * 0.20,
+              maxAlpha: sm.kind === 'shisha' ? 0.44 : 0.32
             });
           }
         }
@@ -2108,6 +2127,39 @@
       if (this.callbacks.onFrame) {
         this.callbacks.onFrame();
       }
+    }
+
+    getCameraMouthBasis() {
+      let fx = this.camTarget[0] - this.camEye[0];
+      let fy = this.camTarget[1] - this.camEye[1];
+      let fz = this.camTarget[2] - this.camEye[2];
+      const fl = Math.hypot(fx, fy, fz) || 1;
+      fx /= fl; fy /= fl; fz /= fl;
+      // right = normalize(cross(fwd, [0,1,0])) = [-fz, 0, fx] normalized
+      let rx = -fz, ry = 0, rz = fx;
+      const rl = Math.hypot(rx, rz) || 1;
+      rx /= rl; rz /= rl;
+      // up = cross(right, fwd)
+      const ux = ry * fz - rz * fy;
+      const uy = rz * fx - rx * fz;
+      const uz = rx * fy - ry * fx;
+      const dist = 2.55;
+      const drop = -0.82;
+      return {
+        fwd: [fx, fy, fz],
+        right: [rx, ry, rz],
+        up: [ux, uy, uz],
+        mouthPos: [
+          this.camEye[0] + fx * dist + ux * drop + rx * 0.04,
+          this.camEye[1] + fy * dist + uy * drop + ry * 0.04,
+          this.camEye[2] + fz * dist + uz * drop + rz * 0.04
+        ],
+        offFramePos: [
+          this.camEye[0] + fx * dist + ux * -1.45 + rx * 2.15,
+          this.camEye[1] + fy * dist + uy * -1.45 + ry * 2.15,
+          this.camEye[2] + fz * dist + uz * -1.45 + rz * 2.15
+        ]
+      };
     }
 
     getVenueIndex() {
@@ -2281,23 +2333,46 @@
       gl.vertexAttribPointer(sPosLoc, 2, gl.FLOAT, false, 0, 0);
 
       gl.uniform1f(sMode, 0.0);
-      if (st && st.deckCount > 1) {
-        Mat4.fromTRSTo(this._matTmp, [-0.80, 0.006, -0.09], 0, 0.02, 0, 0.54, 1, 0.74);
+      // Floor shadows for table pedestal & surrounding venue furniture
+      const drawShadowAt = (x, y, z, rotY, sx, sz, alpha) => {
+        Mat4.fromTRSTo(this._matTmp, [x, y, z], 0, rotY, 0, sx, 1, sz);
         gl.uniformMatrix4fv(sModel, false, this._matTmp);
-        gl.uniform4f(sColor, 0, 0, 0, 0.45);
+        gl.uniform4f(sColor, 0, 0, 0, alpha);
         gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+      };
+      drawShadowAt(0, -2.22, 0, 0, 2.7, 2.7, 0.48);
+      if (venueIdx < 1.5) {
+        [-9.4, 9.4].forEach((tx, idx) => {
+          const tz = idx === 0 ? -5.8 : -5.6;
+          drawShadowAt(tx, -2.22, tz, 0, 2.2, 2.2, 0.40);
+          drawShadowAt(tx - 2.45, -2.22, tz + 0.35, 0, 1.35, 1.35, 0.34);
+          drawShadowAt(tx + 2.45, -2.22, tz - 0.35, 0, 1.35, 1.35, 0.34);
+        });
+        if (venueIdx < 0.5) {
+          drawShadowAt(-6.7, -2.22, -5.5, 0, 0.72, 0.72, 0.36);
+          drawShadowAt(6.7, -2.22, -5.3, 0, 0.72, 0.72, 0.36);
+        }
+      } else {
+        drawShadowAt(9.2, -2.22, -5.6, 0, 2.2, 2.2, 0.40);
+        drawShadowAt(-8.6, -2.22, -8.2, 0, 3.4, 2.2, 0.42);
+      }
+      drawShadowAt(0, -2.22, -12.6, 0, 3.6, 1.6, 0.42);
+
+      if (st && st.deckCount > 1) {
+        drawShadowAt(-0.80, 0.006, -0.09, 0.02, 0.54, 0.74, 0.48);
       }
       if (st && st.players) {
         const players = st.players;
         const youIdx = Math.max(0, players.findIndex((p) => p.id === this.youId));
-        players.forEach((_, idx) => {
+        players.forEach((p, idx) => {
           const rel = (idx - youIdx + players.length) % players.length;
           const baseAng = Math.PI / 2 + (rel / players.length) * Math.PI * 2;
           const cupAng = baseAng + (rel === 0 ? -0.34 : 0.30);
-          Mat4.fromTRSTo(this._matTmp, [4.62 * Math.cos(cupAng) - 0.04, 0.006, 4.62 * Math.sin(cupAng) - 0.04], 0, 0, 0, 0.46, 1, 0.46);
-          gl.uniformMatrix4fv(sModel, false, this._matTmp);
-          gl.uniform4f(sColor, 0, 0, 0, 0.34);
-          gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+          drawShadowAt(4.62 * Math.cos(cupAng) - 0.05, 0.006, 4.62 * Math.sin(cupAng) - 0.05, 0, 0.48, 0.48, 0.38);
+          if (venueIdx < 0.5 && p.id === this.youId && p.smokeKind === 'cigarette') {
+            const restAng = baseAng - 0.54;
+            drawShadowAt(4.53 * Math.cos(restAng) - 0.04, 0.006, 4.53 * Math.sin(restAng) - 0.04, 0, 0.40, 0.40, 0.36);
+          }
         });
       }
       for (const [, ent] of this.entities) {
@@ -2354,14 +2429,21 @@
       };
 
       if (st && st.deckCount > 1) {
+        const layers = Math.min(12, Math.max(2, Math.ceil(st.deckCount / 4)));
         const deckH = Math.min(0.32, Math.max(0.03, st.deckCount * 0.0065));
+        const stepH = deckH / layers;
         gl.uniform1f(cHighlight, 0.0);
         gl.uniform1f(cUseTex, 0.0);
-        gl.uniform4f(cSolid, 0.89, 0.84, 0.75, 1.0);
-        Mat4.fromTRSTo(this._matTmp, [-0.74, 0.005 + deckH * 0.5, -0.05], 0, 0.02, 0, 0.82, deckH, 0.82);
-        gl.uniformMatrix4fv(cModel, false, this._matTmp);
-        bindCardMesh(this.deckBlockMesh);
-        gl.drawElements(gl.TRIANGLES, this.deckBlockMesh.count, gl.UNSIGNED_SHORT, 0);
+        for (let li = 0; li < layers; li++) {
+          const ly = 0.005 + (li + 0.5) * stepH;
+          const jRot = (((li * 7) % 5) - 2) * 0.009;
+          const shade = li % 2 === 0 ? 0.30 : 0.22;
+          gl.uniform4f(cSolid, shade, 0.035, 0.075, 1.0);
+          Mat4.fromTRSTo(this._matTmp, [-0.74, ly, -0.05], 0, 0.02 + jRot, 0, 0.80, stepH * 0.92, 0.80);
+          gl.uniformMatrix4fv(cModel, false, this._matTmp);
+          bindCardMesh(this.deckBlockMesh);
+          gl.drawElements(gl.TRIANGLES, this.deckBlockMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
       }
 
       for (const [id, ent] of this.entities) {
@@ -2455,101 +2537,84 @@
             this.cupHits.push({ pos: [cx, cy + 0.14, cz] });
           }
 
-          // Subtle coaster/saucer proportional to cup
-          const saucerCol = isTall ? [0.48, 0.30, 0.14, 1] : (isMug || isDemitasse ? [0.90, 0.87, 0.80, 1] : [0.78, 0.72, 0.62, 0.9]);
+          const saucerCol = isTall ? [0.48, 0.30, 0.14, 1] : (isMug || isDemitasse ? [0.90, 0.87, 0.80, 1] : [0.80, 0.75, 0.65, 0.94]);
           drawCupPart(this.saucerMesh, [4.65 * Math.cos(cupAng), 0.018, 4.65 * Math.sin(cupAng)], 0, 0, 0, scaleW, 1.0, scaleW, saucerCol);
 
-          const liqBase = cy + 0.025;
-          const liqMaxH = (isTall ? 0.38 : 0.24) * scaleH;
-          const liqScaleY = (liqMaxH * fillRatio) / 0.26;
-          drawCupPart(this.cupLiquidMesh, [cx, liqBase + (liqMaxH * fillRatio) * 0.5, cz], tilt, cupAng, 0, scaleW, liqScaleY, scaleW, [rgb[0], rgb[1], rgb[2], 0.95], hiCup);
+          const liqBase = cy + 0.03;
+          const liqMaxH = (isTall ? 0.46 : 0.31) * scaleH;
+          const liqScaleY = (liqMaxH * fillRatio) / 0.34;
+          drawCupPart(this.cupLiquidMesh, [cx, liqBase + (liqMaxH * fillRatio) * 0.5, cz], tilt, cupAng, 0, scaleW, liqScaleY, scaleW, [rgb[0], rgb[1], rgb[2], 0.96], hiCup);
 
           const wallMesh = isTall ? this.cupTallMesh : this.cupMesh;
-          const wallCenterY = cy + (isTall ? 0.21 : 0.145 * scaleH);
-          const wallCol = (isMug || isDemitasse) ? [0.94, 0.92, 0.88, 0.92] : [0.85, 0.93, 0.98, 0.34];
-          drawCupPart(wallMesh, [cx, wallCenterY, cz], tilt, cupAng, 0, 1.03 * scaleW, scaleH, 1.03 * scaleW, wallCol, hiCup);
+          const wallCenterY = cy + (isTall ? 0.275 : 0.195 * scaleH);
+          const isPorcelain = isMug || isDemitasse;
+          const wallCol = isPorcelain ? [0.94, 0.92, 0.88, 0.94] : [0.82, 0.93, 0.99, 0.42];
+          const glassMat = isPorcelain ? hiCup : (hiCup > 0.5 ? hiCup : -2.0);
+          drawCupPart(wallMesh, [cx, wallCenterY, cz], tilt, cupAng, 0, 1.03 * scaleW, scaleH, 1.03 * scaleW, wallCol, glassMat);
 
-          if (isMug || isDemitasse) {
-            drawCupPart(this.cupHandleMesh, [cx + Math.cos(cupAng + Math.PI / 2) * (0.14 * scaleW), wallCenterY, cz + Math.sin(cupAng + Math.PI / 2) * (0.14 * scaleW)], tilt, cupAng, 0, scaleW, scaleH, scaleW, [0.92, 0.89, 0.83, 1], hiCup);
+          if (isPorcelain) {
+            drawCupPart(this.cupHandleMesh, [cx + Math.cos(cupAng + Math.PI / 2) * (0.20 * scaleW), wallCenterY, cz + Math.sin(cupAng + Math.PI / 2) * (0.20 * scaleW)], tilt, cupAng, 0, scaleW, scaleH, scaleW, [0.92, 0.89, 0.83, 1], hiCup);
           }
           if (isTall) {
-            drawCupPart(this.strawMesh, [cx + 0.03, wallCenterY + 0.15, cz], tilt + 0.16, cupAng, 0.12, 1, 1, 1, [0.98, 0.82, 0.28, 1]);
+            drawCupPart(this.strawMesh, [cx + 0.04, wallCenterY + 0.20, cz], tilt + 0.16, cupAng, 0.12, 1, 1, 1, [0.98, 0.82, 0.28, 1]);
           }
 
-          // Ahwa-Only: Player's Personal Shisha Hose OR Cigarette + Ashtray
+          // Ahwa-Only: Player's Personal Shisha Hose (enters from off-frame bottom-right when smoked) OR Cigarette + Ashtray
           if (isAhwa && isSelf) {
             const smokeAnim = this.smokeTimers.get(p.id);
             let liftT = 0;
             let glowing = false;
             if (smokeAnim) {
               const pn = smokeAnim.t / smokeAnim.duration;
-              // Smoothly lift towards mouth (0 -> 0.35), hold inhale (0.35 -> 0.55), set back cleanly (0.55 -> 0.85)
               if (pn < 0.35) liftT = pn / 0.35;
               else if (pn < 0.55) { liftT = 1.0; glowing = true; }
               else if (pn < 0.85) liftT = Math.max(0, 1 - (pn - 0.55) / 0.30);
               liftT = liftT * liftT * (3 - 2 * liftT);
             }
 
+            const camBasis = this.getCameraMouthBasis();
+            const mouthPos = camBasis.mouthPos;
             const restAng = baseAng - 0.54;
             const rx = 4.55 * Math.cos(restAng);
             const rz = 4.55 * Math.sin(restAng);
-            const mouthX = this.camEye[0] * 0.25 + 0.14;
-            const mouthY = Math.max(1.8, this.camEye[1] - 1.35);
-            const mouthZ = Math.min(4.8, this.camEye[2] - 2.35);
             const hiSmoke = this.hoveredId === '__self_smoke' ? 1.0 : 0.0;
-            this.smokeHits.push({ pos: [rx, 0.09, rz] });
 
             if (p.smokeKind === 'cigarette') {
+              this.smokeHits.push({ pos: [rx, 0.09, rz] });
               // Ceramic & Brass Tabletop Ashtray
-              drawCupPart(this.ashtrayMesh, [rx, 0.035, rz], 0, 0, 0, 1, 1, 1, [0.42, 0.08, 0.12, 1], hiSmoke);
-              drawCupPart(this.ashtrayInnerMesh, [rx, 0.055, rz], 0, 0, 0, 1, 1, 1, [0.16, 0.15, 0.16, 1], hiSmoke);
+              drawCupPart(this.ashtrayMesh, [rx, 0.036, rz], 0, 0, 0, 1, 1, 1, [0.42, 0.08, 0.12, 1], hiSmoke);
+              drawCupPart(this.ashtrayInnerMesh, [rx, 0.058, rz], 0, 0, 0, 1, 1, 1, [0.14, 0.13, 0.14, 1], hiSmoke);
 
-              // Cigarette moves smoothly from ashtray groove toward camera/mouth when puffed!
-              const cxPos = rx + (mouthX - rx) * liftT;
-              const cyPos = 0.078 + (mouthY - 0.078) * liftT;
-              const czPos = rz + (mouthZ - rz) * liftT;
-              const cYaw = 0.45 * (1 - liftT) + 0.18 * liftT;
-              const cPitch = Math.PI / 2 - 0.08 * (1 - liftT) - 0.45 * liftT;
+              // Cigarette smoothly travels from ashtray groove straight to bottom-center mouthPos!
+              const cxPos = rx + (mouthPos[0] - rx) * liftT;
+              const cyPos = 0.082 + (mouthPos[1] - 0.082) * liftT;
+              const czPos = rz + (mouthPos[2] - rz) * liftT;
+              const cYaw = 0.45 * (1 - liftT) + 0.12 * liftT;
+              const cPitch = Math.PI / 2 - 0.06 * (1 - liftT) - 0.32 * liftT;
 
               drawCupPart(this.cigBodyMesh, [cxPos, cyPos, czPos], cPitch, cYaw, 0, 1, 1, 1, [0.97, 0.96, 0.93, 1], hiSmoke);
-              // Cork filter near mouth end
               const dirX = Math.sin(cYaw) * Math.sin(cPitch);
               const dirY = Math.cos(cPitch);
               const dirZ = Math.cos(cYaw) * Math.sin(cPitch);
-              drawCupPart(this.cigFilterMesh, [cxPos + dirX * 0.13, cyPos + dirY * 0.13, czPos + dirZ * 0.13], cPitch, cYaw, 0, 1, 1, 1, [0.82, 0.56, 0.25, 1], hiSmoke);
-              // Glowing burning ember tip
+              drawCupPart(this.cigFilterMesh, [cxPos + dirX * 0.14, cyPos + dirY * 0.14, czPos + dirZ * 0.14], cPitch, cYaw, 0, 1, 1, 1, [0.82, 0.56, 0.25, 1], hiSmoke);
               const emberCol = glowing ? [1.0, 0.45, 0.05, 1] : [0.95, 0.28, 0.06, 1];
-              drawCupPart(this.cigEmberMesh, [cxPos - dirX * 0.13, cyPos - dirY * 0.13, czPos - dirZ * 0.13], cPitch, cYaw, 0, glowing ? 1.25 : 1, 1, glowing ? 1.25 : 1, emberCol, glowing ? 1.0 : 0);
-            } else {
-              // Personal Ahwa Shisha Standing Floor Unit + Interactive Hose & Mouthpiece resting beside you!
-              const sxStand = 5.45 * Math.cos(restAng - 0.18);
-              const szStand = 5.45 * Math.sin(restAng - 0.18);
-              drawCupPart(this.shishaBaseMesh, [sxStand, -2.25 + 0.46, szStand], 0, 0, 0, 0.85, 0.85, 0.85, [0.16, 0.42, 0.56, 0.88]);
-              drawCupPart(this.shishaStemMesh, [sxStand, -1.33 + 0.72, szStand], 0, 0, 0, 0.85, 0.82, 0.85, [0.90, 0.74, 0.28, 1]);
-              drawCupPart(this.shishaHeadMesh, [sxStand, 0.35, szStand], 0, 0, 0, 0.85, 0.85, 0.85, [0.58, 0.14, 0.10, 1]);
-              drawCupPart(this.shishaEmberMesh, [sxStand, 0.52, szStand], 0, 0, 0, glowing ? 1.2 : 0.9, 0.9, glowing ? 1.2 : 0.9, glowing ? [1.0, 0.55, 0.1, 1] : [0.92, 0.30, 0.08, 1], glowing ? 1.0 : 0);
-
-              // Hose holder coaster
-              drawCupPart(this.saucerMesh, [rx, 0.018, rz], 0, 0, 0, 0.78, 1, 0.78, [0.68, 0.50, 0.18, 1], hiSmoke);
-
-              // Animated Shisha Hose Tip & Wooden/Brass Mouthpiece lifting smoothly to camera/mouth!
-              const tipX = rx + (mouthX - rx) * liftT;
-              const tipY = 0.09 + (mouthY - 0.09) * liftT;
-              const tipZ = rz + (mouthZ - rz) * liftT;
-              // Flexible velvet hose connecting stand to mouthpiece
-              const mx = (sxStand + tipX) * 0.5;
-              const my = (0.0 + tipY) * 0.5 - 0.15;
-              const mz = (szStand + tipZ) * 0.5;
-              const hdx = tipX - sxStand, hdy = tipY, hdz = tipZ - szStand;
-              const hYaw = Math.atan2(hdx, hdz);
-              const hLen = Math.max(0.4, Math.hypot(hdx, hdy, hdz)) / 2.2;
-              const hPitch = Math.PI / 2 - Math.atan2(hdy, Math.hypot(hdx, hdz));
-              drawCupPart(this.shishaHoseMesh, [mx, my, mz], hPitch, hYaw, 0, 0.82, hLen, 0.82, [0.46, 0.07, 0.12, 1], hiSmoke);
-
-              // Turned walnut handle + gold mouthpiece
-              const mpPitch = Math.PI / 2 - 0.18 * (1 - liftT) - 0.52 * liftT;
-              drawCupPart(this.shishaStemMesh, [tipX, tipY, tipZ], mpPitch, -0.25, 0, 0.42, 0.24, 0.42, [0.34, 0.16, 0.06, 1], hiSmoke);
-              drawCupPart(this.strawMesh, [tipX - 0.04, tipY + 0.08 * liftT, tipZ + 0.18], mpPitch, -0.25, 0, 1.35, 0.52, 1.35, [0.95, 0.78, 0.26, 1], hiSmoke);
+              drawCupPart(this.cigEmberMesh, [cxPos - dirX * 0.14, cyPos - dirY * 0.14, czPos - dirZ * 0.14], cPitch, cYaw, 0, glowing ? 1.3 : 1, 1, glowing ? 1.3 : 1, emberCol, glowing ? 1.0 : 0);
+            } else if (liftT > 0.01) {
+              // Rigid thick Shisha hose & turned walnut mouthpiece slides in from off-frame bottom-right to mouthPos (no table clutter!)
+              const off = camBasis.offFramePos;
+              const tipX = off[0] + (mouthPos[0] - off[0]) * liftT;
+              const tipY = off[1] + (mouthPos[1] - off[1]) * liftT;
+              const tipZ = off[2] + (mouthPos[2] - off[2]) * liftT;
+              const ax = tipX - off[0], ay = tipY - off[1], az = tipZ - off[2];
+              const hYaw = Math.atan2(ax, az);
+              const hPitch = Math.PI / 2 - Math.atan2(ay, Math.hypot(ax, az) || 1);
+              const dx = Math.sin(hYaw) * Math.sin(hPitch);
+              const dy = Math.cos(hPitch);
+              const dz = Math.cos(hYaw) * Math.sin(hPitch);
+              // Fixed-length brass tip -> carved walnut grip -> thick velvet hose body extending off-frame
+              drawCupPart(this.shishaTipMesh, [tipX - dx * 0.10, tipY - dy * 0.10, tipZ - dz * 0.10], hPitch, hYaw, 0, 1, 1, 1, [0.95, 0.78, 0.26, 1]);
+              drawCupPart(this.shishaGripMesh, [tipX - dx * 0.40, tipY - dy * 0.40, tipZ - dz * 0.40], hPitch, hYaw, 0, 1, 1, 1, [0.34, 0.15, 0.06, 1]);
+              drawCupPart(this.shishaPipeMesh, [tipX - dx * 1.25, tipY - dy * 1.25, tipZ - dz * 1.25], hPitch, hYaw, 0, 1, 1, 1, [0.46, 0.07, 0.12, 1]);
             }
           }
         });

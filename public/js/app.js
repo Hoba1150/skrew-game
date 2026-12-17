@@ -745,7 +745,7 @@
       if (isAhwa) {
         const isCig = you.smokeKind === 'cigarette';
         smokeMenuBtn.textContent = isCig ? `🚬 ${you.smokeName || 'سجاير'}` : `💨 ${you.smokeName || 'شيشة'}`;
-        puffBtn.textContent = isCig ? '🚬 شد نفس' : '💨 كركر نفس';
+        puffBtn.textContent = isCig ? '🚬 اشرب سيجارة' : '💨 اشرب شيشة';
       }
     }
 
