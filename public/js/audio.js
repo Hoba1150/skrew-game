@@ -281,6 +281,18 @@
       playFile('/audio/sip_drink.ogg', 0.78, 1750);
       setTimeout(() => playFile('/audio/glass.wav', 0.36), 1400);
     },
+    serveSmoke() {
+      playFile('/audio/domino_switch_001.wav', 0.45, 550);
+      setTimeout(() => playFile('/audio/glass.wav', 0.30), 220);
+    },
+    shishaPuff() {
+      playFile('/audio/shisha_bubble.ogg', 0.72, 2300);
+      setTimeout(() => playFile('/audio/amb_rain.ogg', 0.34, 1550), 1750);
+    },
+    cigPuff() {
+      playFile('/audio/espresso.ogg', 0.28, 1100);
+      setTimeout(() => playFile('/audio/amb_rain.ogg', 0.32, 1450), 1050);
+    },
     win() { playRandom('win', 0.75); }
   };
 

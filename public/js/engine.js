@@ -24,23 +24,51 @@
     ahwa: [
       { id: 'tea', name: 'شاي كشري', icon: '🫖', color: '#a83412', cupStyle: 'glass' },
       { id: 'mint_tea', name: 'شاي بالنعناع', icon: '🌿', color: '#845916', cupStyle: 'glass' },
+      { id: 'milk_tea', name: 'شاي بلبن', icon: '🍵', color: '#c48f60', cupStyle: 'glass' },
       { id: 'turkish_coffee', name: 'قهوة مظبوط', icon: '☕', color: '#3b1e0e', cupStyle: 'demitasse' },
+      { id: 'coffee_zyada', name: 'قهوة زيادة', icon: '☕', color: '#4c2814', cupStyle: 'demitasse' },
       { id: 'sahlab', name: 'سحلب بالمكسرات', icon: '🥛', color: '#efe6d5', cupStyle: 'mug' },
-      { id: 'karkadeh', name: 'عناب ساقع', icon: '🍷', color: '#8f0d24', cupStyle: 'tall' }
+      { id: 'helba', name: 'حلبة باللبن', icon: '🍯', color: '#d8ab54', cupStyle: 'mug' },
+      { id: 'karkadeh', name: 'عناب ساقع', icon: '🍷', color: '#8f0d24', cupStyle: 'tall' },
+      { id: 'tamr', name: 'تمر هندي مثلج', icon: '🧊', color: '#5c2c12', cupStyle: 'tall' },
+      { id: 'asab', name: 'عصير قصب', icon: '🎋', color: '#a9b836', cupStyle: 'tall' },
+      { id: 'mango', name: 'عصير مانجو', icon: '🥭', color: '#eb9a17', cupStyle: 'tall' },
+      { id: 'anise', name: 'يانسون دافئ', icon: '🌼', color: '#d6aa3b', cupStyle: 'glass' }
     ],
     cafe: [
       { id: 'latte', name: 'كافيه لاتيه', icon: '☕', color: '#b58050', cupStyle: 'mug' },
+      { id: 'cappuccino', name: 'كابتشينو بالفوم', icon: '🥛', color: '#c9996b', cupStyle: 'mug' },
       { id: 'espresso', name: 'إسبريسو دبل', icon: '⚡', color: '#2b1409', cupStyle: 'demitasse' },
+      { id: 'spanish_latte', name: 'سبانش لاتيه', icon: '🧋', color: '#c69262', cupStyle: 'tall' },
       { id: 'mocha', name: 'أيس موكا', icon: '🍫', color: '#5c331c', cupStyle: 'tall' },
-      { id: 'iced_lemon', name: 'ليمون بالنعناع', icon: '🍋', color: '#9cd656', cupStyle: 'tall' }
+      { id: 'caramel_frappe', name: 'فرابتشينو كراميل', icon: '🍮', color: '#ba7a3c', cupStyle: 'tall' },
+      { id: 'iced_lemon', name: 'ليمون بالنعناع', icon: '🍋', color: '#9cd656', cupStyle: 'tall' },
+      { id: 'berry_smoothie', name: 'سموذي توت', icon: '🫐', color: '#7a205c', cupStyle: 'tall' }
     ],
     room: [
       { id: 'tea', name: 'شاي بلبن', icon: '🍵', color: '#c4966a', cupStyle: 'mug' },
-      { id: 'nescafe', name: 'نسكافيه', icon: '☕', color: '#9c6b43', cupStyle: 'mug' },
+      { id: 'nescafe', name: 'نسكافيه 3×1', icon: '☕', color: '#9c6b43', cupStyle: 'mug' },
+      { id: 'hot_choco', name: 'هوت شوكليت', icon: '🍫', color: '#4d2312', cupStyle: 'mug' },
       { id: 'cola', name: 'كولا بالثلج', icon: '🥤', color: '#240c09', cupStyle: 'tall' },
-      { id: 'mango', name: 'عصير مانجو', icon: '🥭', color: '#eb9a17', cupStyle: 'tall' }
+      { id: 'energy', name: 'مشروب طاقة', icon: '⚡', color: '#1b64a8', cupStyle: 'tall' },
+      { id: 'iced_coffee', name: 'أيس كوفي', icon: '🧊', color: '#7b4f2b', cupStyle: 'tall' },
+      { id: 'mango', name: 'عصير مانجو', icon: '🥭', color: '#eb9a17', cupStyle: 'tall' },
+      { id: 'guava', name: 'عصير جوافة', icon: '🍐', color: '#e8e4c8', cupStyle: 'tall' }
     ]
   };
+
+  const SMOKE_MENU = [
+    { id: 'shisha_apple', name: 'شيشة تفاحتين', icon: '🍏', kind: 'shisha', desc: 'حجر تفاحتين على الفحم' },
+    { id: 'shisha_mint', name: 'شيشة نعناع ساقع', icon: '🌿', kind: 'shisha', desc: 'معسل نعناع فريش' },
+    { id: 'shisha_grape', name: 'شيشة عنب وتوت', icon: '🍇', kind: 'shisha', desc: 'ميكس عنب وتوت فاخر' },
+    { id: 'shisha_saloom', name: 'شيشة معسل سلوم', icon: '💨', kind: 'shisha', desc: 'شيشة بلدي أصلي' },
+    { id: 'cig_classic', name: 'سجاير + طفاية', icon: '🚬', kind: 'cigarette', desc: 'سيجارة على الطفاية قدامك' },
+    { id: 'cig_menthol', name: 'سجاير كليك نعناع', icon: '🚬', kind: 'cigarette', desc: 'سيجارة بنعناع وطفاية بلور' }
+  ];
+
+  function findSmoke(smokeId) {
+    return SMOKE_MENU.find((s) => s.id === smokeId) || SMOKE_MENU[0];
+  }
 
   function getDefaultDrinkForVenue(venue) {
     const list = DRINK_MENU[venue] || DRINK_MENU.ahwa;
@@ -52,14 +80,30 @@
     return all.find((d) => d.id === drinkId) || getDefaultDrinkForVenue(venue);
   }
 
+  function cryptoRand() {
+    if (typeof globalScope.crypto !== 'undefined' && typeof globalScope.crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(1);
+      globalScope.crypto.getRandomValues(buf);
+      return buf[0] / 4294967296;
+    }
+    return Math.random();
+  }
+
   function shuffle(arr, rng) {
-    const rand = rng || Math.random;
-    const copy = arr.slice();
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(rand() * (i + 1));
-      const tmp = copy[i];
-      copy[i] = copy[j];
-      copy[j] = tmp;
+    const rand = rng || cryptoRand;
+    let copy = arr.slice();
+    // Genuine multi-pass shuffle: Fisher-Yates + deck cut + Fisher-Yates
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        const tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+      }
+      if (copy.length > 6) {
+        const cut = 2 + Math.floor(rand() * (copy.length - 4));
+        copy = copy.slice(cut).concat(copy.slice(0, cut));
+      }
     }
     return copy;
   }
@@ -142,6 +186,10 @@
           drinkColor: initDrink.color,
           drinkStyle: initDrink.cupStyle,
           drinkSips: 5,
+          smokeId: venue === 'ahwa' ? 'shisha_apple' : null,
+          smokeName: venue === 'ahwa' ? 'شيشة تفاحتين' : null,
+          smokeKind: venue === 'ahwa' ? 'shisha' : null,
+          smokePuffs: venue === 'ahwa' ? 10 : 0,
           knownMap: {},
           oppKnownMap: {}
         };
@@ -816,6 +864,50 @@
         p.drinkSips -= 1;
         setFx(state, { type: 'SIP_DRINK', actorId: p.id, drinkId: p.drinkId, drinkName: p.drinkName });
       }
+      return { ok: true };
+    }
+
+    if (action.type === 'SELECT_SMOKE') {
+      if (state.settings.venue !== 'ahwa') {
+        return { ok: false, error: 'الشيشة والسجاير متاحة في القهوة البلدي فقط' };
+      }
+      const p = state.players.find((x) => x.id === playerId);
+      if (!p) return { ok: false, error: 'لاعب غير موجود' };
+      const sm = findSmoke(action.smokeId);
+      p.smokeId = sm.id;
+      p.smokeName = sm.name;
+      p.smokeKind = sm.kind;
+      p.smokePuffs = 10;
+      setFx(state, { type: 'SERVE_SMOKE', actorId: p.id, smokeId: sm.id, smokeKind: sm.kind, smokeName: sm.name });
+      addLog(state, `${sm.icon} ${p.name} طلب ${sm.name}`);
+      return { ok: true };
+    }
+
+    if (action.type === 'PUFF_SMOKE') {
+      if (state.settings.venue !== 'ahwa') {
+        return { ok: false, error: 'الشيشة والسجاير متاحة في القهوة البلدي فقط' };
+      }
+      const p = state.players.find((x) => x.id === playerId);
+      if (!p) return { ok: false, error: 'لاعب غير موجود' };
+      const sm = findSmoke(p.smokeId);
+      if (!p.smokeId) {
+        p.smokeId = sm.id;
+        p.smokeName = sm.name;
+        p.smokeKind = sm.kind;
+        p.smokePuffs = 10;
+      }
+      if (p.smokePuffs <= 0) {
+        p.smokePuffs = 10;
+      } else {
+        p.smokePuffs -= 1;
+      }
+      setFx(state, {
+        type: p.smokeKind === 'cigarette' ? 'PUFF_CIG' : 'PUFF_SHISHA',
+        actorId: p.id,
+        smokeId: p.smokeId,
+        smokeKind: p.smokeKind,
+        smokeName: p.smokeName
+      });
       return { ok: true };
     }
 
@@ -1913,6 +2005,10 @@
           drinkColor: p.drinkColor,
           drinkStyle: p.drinkStyle,
           drinkSips: p.drinkSips,
+          smokeId: p.smokeId || null,
+          smokeName: p.smokeName || null,
+          smokeKind: p.smokeKind || null,
+          smokePuffs: typeof p.smokePuffs === 'number' ? p.smokePuffs : 0,
           cards: p.cards.map((c, idx) => {
             const peekedByTable = activePeek && activePeek.items.some((it) => it.playerId === p.id && it.cardIndex === idx);
             const peekedInitially = canInitialPeek && p.initialPeekIndices.includes(idx);
@@ -1932,6 +2028,7 @@
   const api = {
     ABILITY_LABELS,
     DRINK_MENU,
+    SMOKE_MENU,
     createGame,
     startNextRound,
     forceStartAfterPeek,

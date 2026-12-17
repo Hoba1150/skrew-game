@@ -467,13 +467,28 @@ function testMesaharatyThiefCounterAndDrinkMenu() {
 
   // Drink ordering & sipping anytime
   const menu = Engine.DRINK_MENU.ahwa;
-  assert.ok(menu.length >= 3);
+  assert.ok(menu.length >= 10);
   const resDrink = Engine.applyAction(state, 'p1', { type: 'SELECT_DRINK', drinkId: menu[1].id });
   assert.equal(resDrink.ok, true);
   assert.equal(state.players[0].drinkId, menu[1].id);
   assert.equal(state.players[0].drinkSips, 5);
   assert.equal(Engine.applyAction(state, 'p1', { type: 'SIP_DRINK' }).ok, true);
   assert.equal(state.players[0].drinkSips, 4);
+
+  // Ahwa-only Shisha & Cigarette menu + puff FX
+  assert.ok(Engine.SMOKE_MENU.length >= 6);
+  const resCig = Engine.applyAction(state, 'p1', { type: 'SELECT_SMOKE', smokeId: 'cig_classic' });
+  assert.equal(resCig.ok, true);
+  assert.equal(state.players[0].smokeKind, 'cigarette');
+  const puffRes = Engine.applyAction(state, 'p1', { type: 'PUFF_SMOKE' });
+  assert.equal(puffRes.ok, true);
+  assert.equal(state.lastFx.type, 'PUFF_CIG');
+
+  const cafeState = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1', isBot: false }, { id: 'p2', name: 'P2', isBot: false }],
+    venue: 'cafe'
+  });
+  assert.equal(Engine.applyAction(cafeState, 'p1', { type: 'PUFF_SMOKE' }).ok, false, 'Shisha/cigarettes must be restricted to ahwa only');
 
   // Mesaharaty countered by El Haramy!
   const n1 = Cards.buildDeck().find((c) => c.key === 'n1');

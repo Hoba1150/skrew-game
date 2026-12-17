@@ -1052,12 +1052,45 @@ button, input, select {
     width: 72px;
     height: 108px;
   }
-  .seat-badge {
+  .hud-bar {
+    top: 6px;
+    left: 6px;
+    right: 6px;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .hud-bar .btn-sm {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+  .hud-bar .btn-icon {
+    width: 30px;
+    height: 30px;
+    font-size: 0.82rem;
+  }
+  .pill,
+  .timer-pill {
     padding: 3px 8px;
-    font-size: 0.7rem;
+    font-size: 0.72rem;
+  }
+  .seat-badge {
+    padding: 2px 7px;
+    font-size: 0.66rem;
+    gap: 4px;
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .seat-avatar {
+    display: none;
+  }
+  .seat-score,
+  .skrew-chip {
+    padding: 0 5px;
+    font-size: 0.62rem;
   }
   .action-dock {
-    bottom: 8px;
-    padding: 5px 8px;
+    bottom: 6px;
+    padding: 4px 8px;
   }
 }

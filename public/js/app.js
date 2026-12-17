@@ -268,6 +268,12 @@
         SFX.serveDrink();
       } else if (fx.type === 'SIP_DRINK') {
         SFX.sipDrink();
+      } else if (fx.type === 'SERVE_SMOKE') {
+        SFX.serveSmoke();
+      } else if (fx.type === 'PUFF_SHISHA') {
+        SFX.shishaPuff();
+      } else if (fx.type === 'PUFF_CIG') {
+        SFX.cigPuff();
       } else if (fx.type === 'MESAHARATY_START') {
         SFX.mesaharaty();
         showToast('🥁 المسحراتي نزل! 10 ثواني للبحث عن (الحرامي)');
@@ -326,6 +332,7 @@
   });
 
   $('btn-create-room').addEventListener('click', () => {
+    showToast('جاري إنشاء الغرفة...');
     client.createRoom({
       serverUrl: $('on-server-url').value,
       playerName: $('on-name').value.trim() || 'المضيف',
@@ -341,6 +348,7 @@
       showToast('أدخل كود الغرفة');
       return;
     }
+    showToast('جاري الدخول للغرفة...');
     client.joinRoom({
       serverUrl: $('on-server-url').value,
       roomCode: code,
@@ -410,6 +418,7 @@
   });
 
   $('btn-leave-lobby').addEventListener('click', () => {
+    client.leaveP2pRoom();
     client.destroy();
     currentRoom = null;
     SFX.stopVenue();
@@ -478,6 +487,11 @@
   $('btn-sip-drink').addEventListener('click', () => {
     if (!currentState) return;
     client.sendAction({ type: 'SIP_DRINK' });
+  });
+  $('btn-smoke-menu').addEventListener('click', openSmokeMenuModal);
+  $('btn-puff-smoke').addEventListener('click', () => {
+    if (!currentState || currentState.settings?.venue !== 'ahwa') return;
+    client.sendAction({ type: 'PUFF_SMOKE' });
   });
 
   function renderLobby() {
@@ -659,6 +673,13 @@
       return;
     }
 
+    if (hit.kind === 'PUFF_SMOKE') {
+      if (currentState.settings?.venue === 'ahwa') {
+        client.sendAction({ type: 'PUFF_SMOKE' });
+      }
+      return;
+    }
+
     if (hit.kind === 'COUNTER_MESAHARATY') {
       client.sendAction({ type: 'COUNTER_MESAHARATY_THIEF', cardIndex: hit.cardIndex });
       return;
@@ -712,6 +733,20 @@
     if (sipBtn) {
       const sips = typeof you.drinkSips === 'number' ? you.drinkSips : 5;
       sipBtn.textContent = sips > 0 ? `🥤 اشرب (${sips})` : '🥤 اطلب ثاني';
+    }
+
+    // Ahwa-only Shisha & Cigarettes HUD buttons
+    const isAhwa = st.settings?.venue === 'ahwa';
+    const smokeMenuBtn = $('btn-smoke-menu');
+    const puffBtn = $('btn-puff-smoke');
+    if (smokeMenuBtn && puffBtn) {
+      smokeMenuBtn.classList.toggle('hidden', !isAhwa);
+      puffBtn.classList.toggle('hidden', !isAhwa);
+      if (isAhwa) {
+        const isCig = you.smokeKind === 'cigarette';
+        smokeMenuBtn.textContent = isCig ? `🚬 ${you.smokeName || 'سجاير'}` : `💨 ${you.smokeName || 'شيشة'}`;
+        puffBtn.textContent = isCig ? '🚬 شد نفس' : '💨 كركر نفس';
+      }
     }
 
     // Pause Button State (120s bank per player; blocked in Round 4)
@@ -1243,6 +1278,41 @@
     });
 
     $('m-close-drink').onclick = () => {
+      delete $('modal-card').dataset.isDrinkMenu;
+      closeModal();
+    };
+  }
+
+  function openSmokeMenuModal() {
+    if (!currentState || currentState.settings?.venue !== 'ahwa') return;
+    const menu = (window.SkrewEngine && window.SkrewEngine.SMOKE_MENU) || [];
+    const you = currentState.players.find((p) => p.id === youId) || currentState.players[0];
+    const itemsHtml = menu.map((sm) => `
+      <button class="drink-item ${you && you.smokeId === sm.id ? 'selected' : ''}" data-smoke="${escapeHtml(sm.id)}">
+        <span style="font-size:1.7rem;">${sm.icon}</span>
+        <strong style="font-size:0.9rem;">${escapeHtml(sm.name)}</strong>
+        <span style="font-size:0.74rem; color:var(--text-muted);">${escapeHtml(sm.desc)}</span>
+      </button>
+    `).join('');
+
+    openModal(`
+      <h3>💨 شيشة وسجاير القهوة البلدي</h3>
+      <div style="text-align:center; font-size:0.84rem; color:#fcebc2;">اطلب شيشة أو علبة سجاير بالطفاية، واضغط على الخرطوم/الطفاية أو زر السحب وقت اللعب</div>
+      <div class="drink-menu-grid">${itemsHtml}</div>
+      <button id="m-close-smoke" class="btn btn-ghost btn-full">إغلاق</button>
+    `);
+    $('modal-card').dataset.isDrinkMenu = '1';
+
+    document.querySelectorAll('#modal-card .drink-item[data-smoke]').forEach((btn) => {
+      btn.onclick = () => {
+        const smokeId = btn.dataset.smoke;
+        delete $('modal-card').dataset.isDrinkMenu;
+        closeModal();
+        client.sendAction({ type: 'SELECT_SMOKE', smokeId });
+      };
+    });
+
+    $('m-close-smoke').onclick = () => {
       delete $('modal-card').dataset.isDrinkMenu;
       closeModal();
     };
