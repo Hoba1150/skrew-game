@@ -86,6 +86,8 @@ function testMandatorySwapRevealAndFoulPenalties() {
 
   // 1c. Drawing from deck and clicking the other center pile (discard) drops drawn card with NO penalty
   const p1LenBefore = state.players[0].cards.length;
+  const plainN1 = Cards.buildDeck().find((c) => c.key === 'n1');
+  state.deck.push({ ...plainN1 });
   assert.equal(Engine.applyAction(state, 'p1', { type: 'DRAW_DECK' }).ok, true);
   const dropOtherDeckRes = Engine.applyAction(state, 'p1', { type: 'DRAW_DISCARD' });
   assert.equal(dropOtherDeckRes.ok, true);

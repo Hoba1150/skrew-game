@@ -476,14 +476,14 @@
       vec3 lit = tex.rgb * lightCol + vec3(1.0, 0.95, 0.84) * (spec * 0.18 + sheen + fresnel * 0.05);
 
       float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
-      float rimMask = smoothstep(0.08, 0.012, edgeDist);
+      float rimMask = smoothstep(0.032, 0.004, edgeDist);
       if (uHighlight > 0.5 && uHighlight < 1.5) {
-        lit = mix(lit, vec3(1.0, 0.86, 0.32), rimMask * 0.85 + fresnel * 0.22);
+        lit = mix(lit, vec3(1.0, 1.0, 1.0), rimMask * 0.28 + fresnel * 0.05);
       } else if (uHighlight >= 1.5 && uHighlight < 2.5) {
-        lit = mix(lit, vec3(0.32, 0.96, 0.55), rimMask * 0.9 + fresnel * 0.28);
+        lit = mix(lit, vec3(0.75, 1.0, 0.85), rimMask * 0.36 + fresnel * 0.08);
       } else if (uHighlight >= 2.5) {
-        float pulse = 0.65 + 0.35 * sin(uTime * 9.0);
-        lit = mix(lit, vec3(1.0, 0.25, 0.25), rimMask * 0.95 * pulse + fresnel * 0.32);
+        float pulse = 0.65 + 0.35 * sin(uTime * 8.0);
+        lit = mix(lit, vec3(1.0, 0.42, 0.42), rimMask * 0.48 * pulse + fresnel * 0.10);
       }
 
       gl_FragColor = vec4(lit, tex.a * uSolidColor.a);
@@ -942,8 +942,9 @@
             ? Math.min(16, gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4)
             : 1;
 
-          this.backTexture = this.createTextureFromCanvas(Cards.renderCardBackCanvas(1024, 1536));
+          this.backTexture = this.createSolidCardPlaceholder(58, 8, 20);
           this.upgradeTextureFromUrl(this.backTexture, '/assets/cards/back.png');
+          this.preloadAllCardTextures();
           this.useWebGL = true;
           return;
         } catch (_) {
@@ -953,6 +954,29 @@
 
       this.ctx2d = this.canvas.getContext('2d');
       this.useWebGL = false;
+    }
+
+    createSolidCardPlaceholder(r, g, b) {
+      const gl = this.gl;
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([r, g, b, 255]));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return tex;
+    }
+
+    preloadAllCardTextures() {
+      if (!Cards || !Cards.CARD_CATALOG) return;
+      Object.keys(Cards.CARD_CATALOG).forEach((key) => {
+        if (!this.textures.has(key)) {
+          const tex = this.createSolidCardPlaceholder(12, 28, 72);
+          this.textures.set(key, tex);
+          this.upgradeTextureFromUrl(tex, `/assets/cards/${key}.png`);
+        }
+      });
     }
 
     upgradeTextureFromUrl(tex, url) {
@@ -1238,22 +1262,25 @@
       if (!card || !card.key) return this.backTexture;
       if (this.useWebGL) {
         if (!this.textures.has(card.key)) {
-          const c = Cards.renderCardFaceCanvas(card, 1024, 1536);
-          const tex = this.createTextureFromCanvas(c);
+          const tex = this.createSolidCardPlaceholder(12, 28, 72);
           this.textures.set(card.key, tex);
           this.upgradeTextureFromUrl(tex, `/assets/cards/${card.key}.png`);
         }
         return this.textures.get(card.key);
       }
       if (!this.canvasCache.has(card.key)) {
-        this.canvasCache.set(card.key, Cards.renderCardFaceCanvas(card, 256, 384));
+        const img = new Image();
+        img.src = `/assets/cards/${card.key}.png`;
+        this.canvasCache.set(card.key, img);
       }
       return this.canvasCache.get(card.key);
     }
 
     getCardBackCanvasCached() {
       if (!this.canvasCache.has('__back')) {
-        this.canvasCache.set('__back', Cards.renderCardBackCanvas(256, 384));
+        const img = new Image();
+        img.src = '/assets/cards/back.png';
+        this.canvasCache.set('__back', img);
       }
       return this.canvasCache.get('__back');
     }
