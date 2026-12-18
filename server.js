@@ -520,6 +520,7 @@ function handleClientMessage(client, msg) {
       hostId: playerId,
       settings: {
         includeRamadan: msg.includeRamadan !== false,
+        enableDrinks: msg.enableDrinks !== false,
         venue: msg.venue || 'ahwa',
         totalRounds: 5,
         botCount: Math.max(0, Math.min(4, Number(msg.botCount) || 0))
@@ -584,6 +585,7 @@ function handleClientMessage(client, msg) {
     if (meta.playerId !== room.hostId || room.gameState) return;
     room.settings = {
       includeRamadan: msg.includeRamadan !== false,
+      enableDrinks: msg.enableDrinks !== false,
       venue: msg.venue || 'ahwa',
       totalRounds: 5,
       botCount: Math.max(0, Math.min(5, Number(msg.botCount) || 0))
@@ -618,6 +620,8 @@ function handleClientMessage(client, msg) {
     room.gameState = Engine.createGame({
       players: allPlayers.map((p) => ({ id: p.id, name: p.name, isBot: p.isBot })),
       includeRamadan: room.settings.includeRamadan,
+      enableDrinks: room.settings.enableDrinks !== false,
+      isOffline: false,
       venue: room.settings.venue,
       totalRounds: 5
     });

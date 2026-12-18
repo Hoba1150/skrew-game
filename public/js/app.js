@@ -186,7 +186,7 @@
     }
 
     let expiresAt = null;
-    let totalMs = 20000;
+    let totalMs = 30000;
     let prefix = '';
 
     if (st.phase === 'INITIAL_PEEK' && you && !you.peekReady && you.peekExpiresAt) {
@@ -199,7 +199,7 @@
       prefix = '🥁 ';
     } else if (st.turnExpiresAt && ['TURN_START', 'DRAWN_DECISION', 'DRAWN_SWAP_REVEAL', 'ACTION_PENDING'].includes(st.phase)) {
       expiresAt = st.turnExpiresAt;
-      totalMs = st.settings.turnDurationMs || 20000;
+      totalMs = st.settings.turnDurationMs || 30000;
     }
 
     if (!expiresAt) {
@@ -230,6 +230,13 @@
       const hintEl = $('dock-hint');
       hintEl.textContent = `احفظ الكارتين (${secs}ث)`;
       hintEl.classList.remove('hidden');
+      if (secs <= 3 && !hintEl.dataset.warned) {
+        hintEl.dataset.warned = '1';
+        SFX.tick();
+      }
+      if (secs > 3) {
+        delete hintEl.dataset.warned;
+      }
     }
   }
 
@@ -321,7 +328,8 @@
       botCount: Number($('off-bots').value),
       botDifficulty: $('off-diff').value,
       venue: selectedOfflineVenue,
-      includeRamadan: $('off-ramadan').checked
+      includeRamadan: $('off-ramadan').checked,
+      enableDrinks: $('off-drinks').checked
     });
   });
 
@@ -331,6 +339,7 @@
       serverUrl: $('on-server-url').value,
       playerName: $('on-name').value.trim() || 'المضيف',
       includeRamadan: true,
+      enableDrinks: true,
       venue: selectedOfflineVenue,
       botCount: 0
     });
@@ -352,8 +361,10 @@
 
   $('btn-copy-code').addEventListener('click', () => {
     if (!currentRoom) return;
-    navigator.clipboard?.writeText(currentRoom.code).catch(() => {});
-    showToast(`تم نسخ الكود: ${currentRoom.code}`);
+    const code = currentRoom.code;
+    navigator.clipboard?.writeText(code).catch(() => {});
+    if (navigator.vibrate) navigator.vibrate(50);
+    showToast(`✅ تم نسخ الكود: ${code}`);
   });
 
   $('btn-copy-invite').addEventListener('click', () => {
@@ -362,7 +373,8 @@
     const base = (!isLocalHost || !currentRoom.publicUrl) ? window.location.origin : currentRoom.publicUrl;
     const url = `${base}/?room=${currentRoom.code}`;
     navigator.clipboard?.writeText(url).catch(() => {});
-    showToast(`تم نسخ رابط الدعوة: ${currentRoom.code}`);
+    if (navigator.vibrate) navigator.vibrate([50, 30, 50]);
+    showToast(`🔗 تم نسخ رابط الدعوة!`);
   });
 
   $('btn-start-tunnel').addEventListener('click', async () => {
@@ -400,12 +412,14 @@
     client.updateRoomSettings({
       botCount: Number($('on-bots').value),
       venue: $('on-venue').value,
-      includeRamadan: $('on-ramadan').checked
+      includeRamadan: $('on-ramadan').checked,
+      enableDrinks: $('on-drinks').checked
     });
   }
   $('on-bots').addEventListener('change', syncHostSettings);
   $('on-venue').addEventListener('change', syncHostSettings);
   $('on-ramadan').addEventListener('change', syncHostSettings);
+  $('on-drinks').addEventListener('change', syncHostSettings);
 
   $('btn-start-online').addEventListener('click', () => {
     client.startOnlineGame();
@@ -516,7 +530,18 @@
       $('on-bots').value = String(currentRoom.settings.botCount || 0);
       $('on-venue').value = currentRoom.settings.venue || 'ahwa';
       $('on-ramadan').checked = currentRoom.settings.includeRamadan !== false;
+      $('on-drinks').checked = currentRoom.settings.enableDrinks !== false;
     }
+
+    // Copy room code on click (mobile friendly)
+    $('lobby-code').onclick = () => {
+      const code = currentRoom.code;
+      navigator.clipboard?.writeText(code).catch(() => {});
+      if (navigator.vibrate) navigator.vibrate(50);
+      showToast(`✅ تم نسخ كود الغرفة: ${code}`);
+    };
+    $('lobby-code').style.cursor = 'pointer';
+    $('lobby-code').title = 'اضغط للنسخ';
   }
 
   // --- Dock Buttons ---
@@ -542,6 +567,8 @@
 
   $('btn-call-skrew').addEventListener('click', () => {
     if (!isActiveGameplayPhase()) return;
+    if (!confirm('🔥 تأكيد إعلان السكرو؟\n\nإذا خسرت: نقاطك تتضاعف ×2!\nإذا كسبت: نقاطك = 0')) return;
+    SFX.flip();
     client.sendAction({ type: 'CALL_SKREW' });
   });
 
@@ -718,19 +745,23 @@
 
     const you = st.players.find((p) => p.id === youId) || st.players[0];
 
-    // Drink HUD buttons state
+    // Drink HUD bar visibility & state
+    const drinksEnabled = st.settings?.enableDrinks !== false;
+    const drinksBar = $('hud-drinks-bar');
+    if (drinksBar) drinksBar.classList.toggle('hidden', !drinksEnabled);
+
     const drinkMenuBtn = $('btn-drink-menu');
     const sipBtn = $('btn-sip-drink');
-    if (drinkMenuBtn) {
+    if (drinkMenuBtn && drinksEnabled) {
       drinkMenuBtn.textContent = `☕ ${you.drinkName || 'مشروبي'}`;
     }
-    if (sipBtn) {
+    if (sipBtn && drinksEnabled) {
       const sips = typeof you.drinkSips === 'number' ? you.drinkSips : 5;
       sipBtn.textContent = sips > 0 ? `🥤 اشرب (${sips})` : '🥤 اطلب ثاني';
     }
 
     // Ahwa-only Shisha & Cigarettes HUD buttons
-    const isAhwa = st.settings?.venue === 'ahwa';
+    const isAhwa = drinksEnabled && st.settings?.venue === 'ahwa';
     const smokeMenuBtn = $('btn-smoke-menu');
     const puffBtn = $('btn-puff-smoke');
     if (smokeMenuBtn && puffBtn) {
@@ -743,18 +774,22 @@
       }
     }
 
-    // Pause Button State (120s bank per player; blocked in Round 4)
+    // Pause Button State (120s bank per player; Online-only & blocked in Round 4)
     const pauseBtn = $('btn-pause-game');
-    const bankSecs = Math.ceil((you.pauseRemainingMs || 0) / 1000);
-    const canPause = st.pauseAllowed && !you.pauseExhausted && bankSecs > 0 && !st.pauseState
-      && ['INITIAL_PEEK', 'TURN_START', 'DRAWN_DECISION', 'DRAWN_SWAP_REVEAL', 'ACTION_PENDING'].includes(st.phase);
-    pauseBtn.disabled = !canPause;
-    if (!st.pauseAllowed) {
-      pauseBtn.textContent = '🚫 بدون إيقاف';
-    } else if (you.pauseExhausted || bankSecs <= 0) {
-      pauseBtn.textContent = '⏸ انتهى (0ث)';
-    } else {
-      pauseBtn.textContent = `⏸ إيقاف (${bankSecs}ث)`;
+    const isOfflineMode = !!st.settings?.isOffline;
+    pauseBtn.classList.toggle('hidden', isOfflineMode);
+    if (!isOfflineMode) {
+      const bankSecs = Math.ceil((you.pauseRemainingMs || 0) / 1000);
+      const canPause = st.pauseAllowed && !you.pauseExhausted && bankSecs > 0 && !st.pauseState
+        && ['INITIAL_PEEK', 'TURN_START', 'DRAWN_DECISION', 'DRAWN_SWAP_REVEAL', 'ACTION_PENDING'].includes(st.phase);
+      pauseBtn.disabled = !canPause;
+      if (!st.pauseAllowed) {
+        pauseBtn.textContent = '🚫 بدون إيقاف';
+      } else if (you.pauseExhausted || bankSecs <= 0) {
+        pauseBtn.textContent = '⏸ انتهى (0ث)';
+      } else {
+        pauseBtn.textContent = `⏸ إيقاف (${bankSecs}ث)`;
+      }
     }
 
     // Global Pause Overlay
@@ -873,7 +908,15 @@
     }
 
     const canSkrew = isMyTurnInPhase('TURN_START') && st.skrewCallerId === null && st.turnCount >= st.players.length;
-    $('btn-call-skrew').classList.toggle('hidden', !canSkrew);
+    const skrewBtn = $('btn-call-skrew');
+    skrewBtn.classList.toggle('hidden', !canSkrew);
+    if (canSkrew && !skrewBtn.dataset.pulseAdded) {
+      skrewBtn.dataset.pulseAdded = '1';
+      skrewBtn.style.animation = 'pulse-glow 1s infinite';
+      const style = document.createElement('style');
+      style.textContent = `@keyframes pulse-glow { 0%,100% { box-shadow: 0 0 0 0 rgba(220,38,38,0.7); } 50% { box-shadow: 0 0 0 10px rgba(220,38,38,0); } }`;
+      document.head.appendChild(style);
+    }
 
     $('btn-basra').classList.toggle('hidden', !basraOpen);
     $('btn-pass-basra').classList.toggle('hidden', !basraOpen);
@@ -1199,8 +1242,10 @@
 
       const winner = isMatchEnd ? ordered[0] : (ordered.find((p) => p.isRoundWinner) || ordered[0]);
       const multNote = st.roundMultiplier > 1 ? ` (مضاعفة ×${st.roundMultiplier})` : '';
+      const roundWinner = ordered.find((p) => p.lastRoundApplied === 0) || ordered[0];
       openModal(`
         <h3>${isMatchEnd ? `🏆 الفائز بعد 5 جولات: ${escapeHtml(winner.name)}` : `📊 نهاية الجولة ${st.round} / ${st.totalRounds || 5}${multNote}`}</h3>
+        ${!isMatchEnd ? `<div class="round-winner-banner">🏆 كسب الجولة: <strong>${escapeHtml(roundWinner.name)}</strong> (أقل مجموع = 0 نقطة)</div>` : ''}
         <div style="text-align:center; font-size:0.86rem; color:#fcebc2;">أقل مجموع أوراق في الجولة يتحسب له 0 نقطة</div>
         <table class="score-table">
           <thead>
@@ -1314,10 +1359,13 @@
 
   function openRulesModal() {
     const cardsHtml = Object.values(Cards.CARD_CATALOG).map((c) => `
-      <div class="rule-card-row">
+      <div class="rule-card-row ${c.ramadan ? 'ramadan-card' : ''}">
         <div class="mini-thumb"><img src="${getCardThumbUrl(c)}" alt="${escapeHtml(c.title)}" /></div>
         <div>
-          <div style="font-weight:700; color:var(--gold-bright);">${escapeHtml(c.title)} ${c.subtitle ? `— ${escapeHtml(c.subtitle)}` : ''} (${c.count}×)</div>
+          <div style="font-weight:700; color:var(--gold-bright);">
+            ${escapeHtml(c.title)} ${c.subtitle ? `— ${escapeHtml(c.subtitle)}` : ''} (${c.count}×)
+            ${c.ramadan ? '<span class="ramadan-badge">🌙 رمضان</span>' : ''}
+          </div>
           <div style="font-size:0.8rem; color:var(--text-muted);">${escapeHtml(c.desc)}</div>
         </div>
       </div>

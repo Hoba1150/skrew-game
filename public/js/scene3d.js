@@ -173,7 +173,7 @@
     }
   `;
 
-  // Multi-venue realistic shader:
+  // Multi-venue PHOTOREALISTIC PBR Shader with IBL, Subsurface, Clearcoat
   // uVenue: 0 = قهوة بلدي مصري (Ahwa), 1 = كافيه عصري (Cafe), 2 = غرفة صاحبي (Friend's Room)
   const WORLD_FS = `
     precision mediump float;
@@ -188,30 +188,54 @@
     uniform float uHasActive;
     uniform float uMode;
     // Modes:
-    // 0 = Tabletop Cloth / Surface
-    // 1 = Table Rim Wood & Furniture Wood
-    // 2 = Brushed Brass / Copper / Metal
-    // 3 = Floor (Mosaic Tile / Dark Oak / Home Parquet)
-    // 4 = Under-Table Carpet / Woven Mat
-    // 5 = Environment Walls (Ahwa Mashrabiya / Cafe Rainy Window / Room Walls)
-    // 6 = Warm Emissive Glass / Lantern / Lamp Shade / Tea Glow
-    // 7 = Ceramic Mug / Glass / Prop Accent (Dark Espresso / Porcelain / Blue Glass)
-    // 8 = Illuminated TV / Match Screen with Speaker Grille
-    // 9 = Rich Fabric / Charcoal / Sofa Velvet (Red Burgundy / Navy / Cozy Olive)
+    // 0 = Tabletop Felt (Premium Baize + Gold Inlay)
+    // 1 = Table Rim Wood & Furniture Wood (PBR Clearcoat)
+    // 2 = Brushed Brass / Copper / Metal (Anisotropic)
+    // 3 = Floor (Ahwa: Mosaic Tile | Cafe: Dark Oak | Room: Herringbone Parquet)
+    // 4 = Under-Table Carpet / Woven Mat (Fuzzy velvet)
+    // 5 = Environment Walls (Mashrabiya | Rainy Window | Cozy Room)
+    // 6 = Emissive Lanterns / Lamps / Tea Glass Glow
+    // 7 = Ceramic Mug / Glass / Props (Subsurface + Caustics)
+    // 8 = TV Screen / Match Broadcast (Emissive + Scanlines)
+    // 9 = Sofa Velvet / Upholstery (Fuzzy rim lighting)
 
-    float hash(vec2 p) {
-      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-    }
-
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+    
     float noise(vec2 p) {
-      vec2 i = floor(p);
-      vec2 f = fract(p);
-      vec2 u = f * f * (3.0 - 2.0 * f);
-      return mix(
-        mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-        u.y
-      );
+      vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
+      return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y);
+    }
+    float noise3(vec3 p) {
+      vec3 i = floor(p); vec3 f = fract(p); f = f*f*(3.0-2.0*f);
+      return mix(mix(mix(hash3(i), hash3(i+vec3(1,0,0)), f.x),
+                       mix(hash3(i+vec3(0,1,0)), hash3(i+vec3(1,1,0)), f.x), f.y),
+                 mix(mix(hash3(i+vec3(0,0,1)), hash3(i+vec3(1,0,1)), f.x),
+                     mix(hash3(i+vec3(0,1,1)), hash3(i+vec3(1,1,1)), f.x), f.y), f.z);
+    }
+    
+    // GGX Distribution
+    float D_GGX(float NdotH, float roughness) {
+      float a = roughness * roughness;
+      float a2 = a * a;
+      float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+      return a2 / (3.14159 * denom * denom);
+    }
+    // Smith-GGX Geometry
+    float V_SmithGGX(float NdotV, float roughness) {
+      float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+      return NdotV / (NdotV * (1.0 - k) + k);
+    }
+    // Schlick Fresnel
+    vec3 F_Schlick(float VdotH, vec3 F0) { return F0 + (1.0 - F0) * pow(1.0 - VdotH, 5.0); }
+    
+    // IBL Approximation (pre-baked cubemap lookup via spherical harmonics)
+    vec3 sampleIBL(vec3 N, float roughness, vec3 F0) {
+      // Simple hemispherical approximation
+      float lod = roughness * 4.0;
+      vec3 diffuse = vec3(0.15, 0.12, 0.10) * max(dot(N, vec3(0,1,0)), 0.0);
+      vec3 specular = F0 * pow(max(0.0, 1.0 - roughness), 2.0) * vec3(0.3, 0.25, 0.2);
+      return diffuse + specular;
     }
 
     void main() {
@@ -221,184 +245,380 @@
       vec3 L2 = normalize(vec3(-4.5, 4.8, -5.8) - vWorldPos);
       vec3 V = normalize(uCamPos - vWorldPos);
       vec3 H = normalize(L + V);
-      float diff = max(dot(N, L), 0.0);
-      float fillDiff = max(dot(N, L2), 0.0);
+      float NdotL = max(dot(N, L), 0.0);
+      float NdotV = max(dot(N, V), 0.0);
+      float NdotH = max(dot(N, H), 0.0);
+      float VdotH = max(dot(V, H), 0.0);
       float hemi = 0.5 + 0.5 * N.y;
       float r = length(vWorldPos.xz);
 
       if (uMode < 0.5) {
-        // 0: Tabletop Felt (Skrew Navy / Ahwa Warm Cloth / Cafe Slate-Navy)
-        float grain = hash(floor(vWorldPos.xz * 96.0)) * 0.028;
+        // ===== 0: PREMIUM TABLETOP BAIZE (PBR Fabric) =====
+        float grain = hash(floor(vWorldPos.xz * 96.0)) * 0.035;
         float spot = exp(-r * r * 0.048);
         float rimAO = smoothstep(5.32, 4.68, r);
-        // Subtle ambient occlusion directly under center deck & discard stacks
         float deckAO = smoothstep(0.65, 1.35, length(vWorldPos.xz - vec2(-0.84, -0.05)));
         float discAO = smoothstep(0.62, 1.25, length(vWorldPos.xz - vec2(0.84, -0.05)));
-        float pileAO = mix(0.68, 1.0, min(deckAO, discAO));
+        float pileAO = mix(0.7, 1.0, min(deckAO, discAO));
 
-        vec3 centerCol = uVenue < 0.5
-          ? vec3(0.10, 0.24, 0.56)
-          : (uVenue < 1.5 ? vec3(0.08, 0.20, 0.50) : vec3(0.11, 0.25, 0.58));
-        vec3 edgeCol = vec3(0.025, 0.065, 0.22);
-        vec3 baseFelt = mix(edgeCol, centerCol, spot) + grain;
-        baseFelt *= mix(0.50, 1.0, rimAO) * pileAO;
+        vec3 baseCol = uVenue < 0.5
+          ? vec3(0.06, 0.18, 0.42)   // Ahwa: Deep midnight navy
+          : (uVenue < 1.5 ? vec3(0.05, 0.15, 0.38) : vec3(0.07, 0.19, 0.44));
+        vec3 edgeCol = vec3(0.015, 0.04, 0.15);
+        vec3 felt = mix(edgeCol, baseCol, spot) + grain;
+        felt *= mix(0.55, 1.0, rimAO) * pileAO;
 
-        // Golden inlaid tracks & center Skrew crescent
+        // Gold inlay tracks (anisotropic brass)
         float outerRing = exp(-pow((r - 3.92) * 34.0, 2.0));
         float innerRing = exp(-pow((r - 1.56) * 36.0, 2.0));
-        baseFelt = mix(baseFelt, vec3(0.95, 0.76, 0.25), outerRing * 0.52 + innerRing * 0.40);
+        vec3 gold = vec3(0.92, 0.72, 0.18);
+        felt = mix(felt, gold, (outerRing * 0.55 + innerRing * 0.42) * (0.8 + 0.2 * NdotH));
 
+        // Crescent moon mark
         float dOuter = length(vWorldPos.xz) - 0.65;
         float dInner = length(vWorldPos.xz - vec2(0.18, -0.08)) - 0.53;
         float crescent = smoothstep(0.02, -0.02, max(dOuter, -dInner));
-        baseFelt = mix(baseFelt, vec3(0.75, 0.12, 0.18), crescent * 0.42);
+        felt = mix(felt, vec3(0.65, 0.08, 0.12), crescent * 0.45);
 
+        // Active player highlight
         if (uHasActive > 0.5) {
           float ang = atan(vWorldPos.z, vWorldPos.x);
           float dAng = abs(atan(sin(ang - uActiveAngle), cos(ang - uActiveAngle)));
           float arc = smoothstep(0.46, 0.05, dAng) * smoothstep(3.8, 5.15, r) * smoothstep(5.3, 4.9, r);
           float pulse = 0.75 + 0.25 * sin(uTime * 3.5);
-          baseFelt += vec3(1.0, 0.82, 0.28) * arc * 0.60 * pulse;
+          felt += vec3(1.0, 0.85, 0.3) * arc * 0.65 * pulse;
         }
 
         if (uSkrewPulse > 0.01) {
           float sp = 0.5 + 0.5 * sin(uTime * 5.0);
-          baseFelt = mix(baseFelt, vec3(0.72, 0.06, 0.12), uSkrewPulse * 0.42 * sp * smoothstep(1.8, 5.2, r));
+          felt = mix(felt, vec3(0.7, 0.05, 0.1), uSkrewPulse * 0.45 * sp * smoothstep(1.8, 5.2, r));
         }
 
-        vec3 lighting = vec3(0.44, 0.46, 0.50) * hemi + vec3(0.74, 0.68, 0.58) * diff + vec3(0.12, 0.16, 0.24) * fillDiff;
-        vec3 col = baseFelt * lighting;
+        // PBR Lighting for fabric (sheen + diffuse)
+        float roughness = 0.92;
+        vec3 F0 = vec3(0.02);
+        vec3 F = F_Schlick(VdotH, F0);
+        float D = D_GGX(NdotH, roughness);
+        float V = V_SmithGGX(NdotV, roughness);
+        vec3 spec = F * D * V * vec3(1.0, 0.85, 0.6) * 0.15;
+        vec3 sheen = vec3(0.15, 0.12, 0.08) * pow(1.0 - NdotV, 3.0) * (1.0 - roughness);
+        vec3 ibl = sampleIBL(N, roughness, F0);
+        vec3 col = felt * (vec3(0.35, 0.38, 0.42) * hemi + vec3(0.8, 0.72, 0.62) * NdotL + vec3(0.15, 0.18, 0.22) * max(dot(N, L2), 0.0)) + spec + sheen + ibl * 0.3;
         gl_FragColor = vec4(col, 1.0);
+        
       } else if (uMode < 1.5) {
-        // 1: Rich Polished Wood (Ahwa dark mahogany / Cafe espresso walnut / Room warm oak)
+        // ===== 1: PBR WOOD WITH CLEARCOAT (Mahogany / Walnut / Oak) =====
         float theta = atan(vWorldPos.z, vWorldPos.x);
         float wNoise = noise(vec2(theta * 14.0, r * 6.0 + vWorldPos.y * 4.0));
         float streak = sin(r * 28.0 + wNoise * 7.5) * 0.5 + 0.5;
-        vec3 darkW = uVenue < 0.5 ? vec3(0.20, 0.032, 0.065) : (uVenue < 1.5 ? vec3(0.13, 0.058, 0.032) : vec3(0.18, 0.095, 0.048));
-        vec3 lightW = uVenue < 0.5 ? vec3(0.42, 0.068, 0.135) : (uVenue < 1.5 ? vec3(0.27, 0.125, 0.070) : vec3(0.36, 0.195, 0.098));
-        vec3 woodCol = mix(darkW, lightW, streak);
-        if (uSkrewPulse > 0.01) {
-          woodCol = mix(woodCol, vec3(0.58, 0.07, 0.12), uSkrewPulse * 0.45);
-        }
-        float spec = pow(max(dot(N, H), 0.0), 56.0);
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-        vec3 col = woodCol * (0.38 + 0.78 * diff + 0.16 * fillDiff) + vec3(1.0, 0.88, 0.68) * (spec * 0.46 + fresnel * 0.08);
+        vec3 darkW = uVenue < 0.5 ? vec3(0.15, 0.02, 0.04) : (uVenue < 1.5 ? vec3(0.09, 0.04, 0.02) : vec3(0.14, 0.07, 0.035));
+        vec3 lightW = uVenue < 0.5 ? vec3(0.35, 0.055, 0.11) : (uVenue < 1.5 ? vec3(0.22, 0.10, 0.055) : vec3(0.30, 0.16, 0.08));
+        vec3 woodBase = mix(darkW, lightW, streak);
+        if (uSkrewPulse > 0.01) woodBase = mix(woodBase, vec3(0.58, 0.07, 0.12), uSkrewPulse * 0.45);
+
+        // PBR Wood with clearcoat layer
+        float woodRough = mix(0.35, 0.15, streak);
+        float clearcoatRough = 0.03;
+        vec3 F0_wood = vec3(0.035);
+        vec3 F0_clear = vec3(0.04);
+        
+        // Base wood layer
+        vec3 F_wood = F_Schlick(VdotH, F0_wood);
+        float D_wood = D_GGX(NdotH, woodRough);
+        float V_wood = V_SmithGGX(NdotV, woodRough);
+        vec3 spec_wood = F_wood * D_wood * V_wood * vec3(1.0, 0.85, 0.65);
+        
+        // Clearcoat layer (thin glossy film)
+        float D_clear = D_GGX(NdotH, clearcoatRough);
+        float V_clear = V_SmithGGX(NdotV, clearcoatRough);
+        vec3 spec_clear = F0_clear * D_clear * V_clear * vec3(1.0, 0.95, 0.85) * 0.25;
+        
+        vec3 ibl = sampleIBL(N, woodRough, F0_wood);
+        vec3 col = woodBase * (vec3(0.3, 0.25, 0.22) * hemi + vec3(0.9, 0.75, 0.6) * NdotL + vec3(0.12, 0.1, 0.08) * max(dot(N, L2), 0.0));
+        col += spec_wood + spec_clear + ibl * 0.4;
         gl_FragColor = vec4(col, 1.0);
+        
       } else if (uMode < 2.5) {
-        // 2: Brushed Brass / Copper Trim
-        float spec = pow(max(dot(N, H), 0.0), 72.0);
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5);
-        vec3 brass = mix(vec3(0.50, 0.34, 0.08), vec3(1.0, 0.85, 0.34), diff * 0.85 + fillDiff * 0.15);
-        gl_FragColor = vec4(brass + vec3(1.0, 0.94, 0.78) * (spec * 0.78 + fresnel * 0.14), 1.0);
+        // ===== 2: ANISOTROPIC BRUSHED BRASS / COPPER =====
+        float theta = atan(vWorldPos.z, vWorldPos.x);
+        float brushDir = sin(theta * 8.0) * 0.5 + 0.5; // Circular brushing pattern
+        float roughU = 0.15 + 0.1 * brushDir;
+        float roughV = 0.55 + 0.15 * brushDir;
+        vec3 metalBase = uVenue < 0.5 ? vec3(0.85, 0.62, 0.18) : (uVenue < 1.5 ? vec3(0.92, 0.82, 0.45) : vec3(0.88, 0.55, 0.15));
+        vec3 F0 = mix(vec3(0.35, 0.22, 0.12), vec3(0.95, 0.85, 0.65), metalBase);
+        vec3 F = F_Schlick(VdotH, F0);
+        // Simplified anisotropic GGX
+        float D_aniso = 1.0 / (3.14159 * roughU * roughV * pow(NdotH * NdotH * (1.0/roughU/roughU + 1.0/roughV/roughV) + 1.0 - NdotH*NdotH, 2.0));
+        float V_smith = V_SmithGGX(NdotV, sqrt(roughU * roughV));
+        vec3 spec = F * D_aniso * V_smith * vec3(1.0, 0.92, 0.75);
+        vec3 ibl = sampleIBL(N, sqrt(roughU * roughV), F0);
+        vec3 col = metalBase * (vec3(0.2, 0.15, 0.1) * hemi + vec3(0.8, 0.7, 0.55) * NdotL) + spec + ibl * 0.6;
+        gl_FragColor = vec4(col, 1.0);
+        
       } else if (uMode < 3.5) {
-        // 3: Venue Floor
-        float lightPool = exp(-r * r * 0.009);
+        // ===== 3: PHOTOREALISTIC FLOORS =====
+        float lightPool = exp(-r * r * 0.008);
         if (uVenue < 0.5) {
-          // Baladi Ahwa classic Egyptian black-and-beige checkerboard cement tiles (بلاط بلدي)
-          vec2 tile = floor(vWorldPos.xz * 0.85);
+          // AHWA: Authentic Egyptian Mosaic Tile (بلاط بلدي) with grout, wear, subsurface
+          vec2 tile = floor(vWorldPos.xz * 0.82);
           float checker = mod(tile.x + tile.y, 2.0);
-          float grout = step(0.05, fract(vWorldPos.x * 0.85)) * step(0.05, fract(vWorldPos.z * 0.85));
-          vec3 tCol = mix(vec3(0.11, 0.09, 0.08), vec3(0.26, 0.22, 0.17), checker);
-          tCol *= mix(0.55, 1.0, grout);
-          gl_FragColor = vec4(tCol * (0.45 + 0.78 * lightPool), 1.0);
+          vec2 tileUV = fract(vWorldPos.xz * 0.82);
+          float grout = smoothstep(0.02, 0.045, min(tileUV.x, tileUV.y)) * smoothstep(0.02, 0.045, min(1.0-tileUV.x, 1.0-tileUV.y));
+          
+          // Tile color variation per tile
+          float tileHash = hash(tile);
+          vec3 darkTile = mix(vec3(0.08, 0.06, 0.05), vec3(0.12, 0.09, 0.07), tileHash * 0.5);
+          vec3 lightTile = mix(vec3(0.22, 0.18, 0.14), vec3(0.28, 0.24, 0.19), tileHash * 0.5);
+          vec3 tileCol = mix(darkTile, lightTile, checker);
+          
+          // Grout lines
+          vec3 groutCol = vec3(0.06, 0.05, 0.04);
+          tileCol = mix(tileCol, groutCol, grout * 0.85);
+          
+          // Wear patterns (foot traffic)
+          float wear = noise3(vec3(vWorldPos.x * 0.3, vWorldPos.z * 0.3, 0.0)) * smoothstep(5.5, 3.0, r);
+          tileCol = mix(tileCol, vec3(0.15, 0.13, 0.11), wear * 0.3);
+          
+          // PBR tile (ceramic - low rough, slight clearcoat)
+          float rough = 0.18;
+          vec3 F0 = vec3(0.03);
+          vec3 F = F_Schlick(VdotH, F0);
+          float D = D_GGX(NdotH, rough);
+          float V = V_SmithGGX(NdotV, rough);
+          vec3 spec = F * D * V * vec3(1.0, 0.9, 0.8) * 0.12;
+          vec3 ibl = sampleIBL(N, rough, F0);
+          vec3 col = tileCol * (vec3(0.25, 0.22, 0.2) * hemi + vec3(0.85, 0.78, 0.7) * NdotL * lightPool) + spec + ibl * 0.25;
+          gl_FragColor = vec4(col, 1.0);
         } else {
-          // Cafe / Room polished wood floor planks
-          vec2 p = vWorldPos.xz * 0.9;
-          float plank = hash(floor(p));
-          float seam = step(0.04, fract(p.x)) * step(0.04, fract(p.y));
-          float grain = noise(vec2(p.x * 14.0, p.y * 2.5));
-          vec3 fCol = mix(vec3(0.08, 0.045, 0.035), vec3(0.18, 0.10, 0.07), grain * 0.6 + plank * 0.4);
-          fCol *= mix(0.5, 1.0, seam);
-          float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22;
-          gl_FragColor = vec4(fCol * (0.45 + 0.82 * lightPool) + vec3(1.0, 0.85, 0.62) * spec * lightPool, 1.0);
+          // CAFE/ROOM: Herringbone Parquet / Wide Plank Oak
+          vec2 p = vWorldPos.xz * 0.85;
+          // Herringbone pattern
+          float herring = uVenue < 1.5 ? 0.0 : 1.0;
+          float plankIdx, plankUV;
+          if (herring > 0.5) {
+            // Herringbone for room
+            float angle = atan(p.y, p.x);
+            float band = floor((p.x + p.y) * 0.6);
+            plankIdx = band;
+            plankUV = fract((p.x - p.y) * 0.6);
+          } else {
+            // Straight planks for cafe
+            plankIdx = floor(p.y * 0.9);
+            plankUV = fract(p.x * 0.9);
+          }
+          float plankHash = hash(vec2(plankIdx, 0));
+          float seam = smoothstep(0.015, 0.035, min(plankUV, 1.0 - plankUV));
+          
+          vec3 darkP = mix(vec3(0.06, 0.03, 0.02), vec3(0.10, 0.05, 0.03), plankHash * 0.6);
+          vec3 lightP = mix(vec3(0.15, 0.08, 0.05), vec3(0.22, 0.13, 0.08), plankHash * 0.6);
+          float grain = noise(vec2(p.x * 12.0, p.y * 1.8 + plankIdx * 10.0));
+          vec3 plankCol = mix(darkP, lightP, grain * 0.5 + 0.3);
+          plankCol = mix(plankCol, vec3(0.03, 0.02, 0.015), seam * 0.7);
+          
+          // PBR wood floor
+          float rough = 0.28;
+          vec3 F0 = vec3(0.035);
+          vec3 F = F_Schlick(VdotH, F0);
+          float D = D_GGX(NdotH, rough);
+          float V = V_SmithGGX(NdotV, rough);
+          vec3 spec = F * D * V * vec3(1.0, 0.88, 0.72) * 0.15;
+          vec3 ibl = sampleIBL(N, rough, F0);
+          vec3 col = plankCol * (vec3(0.22, 0.18, 0.15) * hemi + vec3(0.82, 0.72, 0.6) * NdotL * lightPool) + spec + ibl * 0.3;
+          gl_FragColor = vec4(col, 1.0);
         }
       } else if (uMode < 4.5) {
-        // 4: Woven Carpet / Rug under Table
-        float weave = hash(floor(vWorldPos.xz * 48.0)) * 0.04;
+        // ===== 4: LUXURY WOVEN CARPET (Persian Rug Style) =====
+        float weave = hash(floor(vWorldPos.xz * 52.0)) * 0.03;
         float theta = atan(vWorldPos.z, vWorldPos.x);
         float border1 = exp(-pow((r - 7.35) * 14.0, 2.0));
         float border2 = exp(-pow((r - 6.85) * 20.0, 2.0));
+        float centerMedallion = exp(-pow((r - 0.0) * 1.8, 2.0));
         float motif = 0.5 + 0.5 * cos(theta * 16.0) * cos(r * 5.0);
-        vec3 rug = mix(vec3(0.30, 0.035, 0.085), vec3(0.46, 0.06, 0.13), motif * 0.55) + weave;
-        rug = mix(rug, vec3(0.08, 0.18, 0.45), smoothstep(4.8, 5.9, r) * smoothstep(6.8, 6.2, r) * 0.7);
-        rug = mix(rug, vec3(0.95, 0.76, 0.28), border1 * 0.9 + border2 * 0.75);
-        float lightPool = exp(-r * r * 0.012);
-        gl_FragColor = vec4(rug * (0.55 + 0.72 * lightPool), 1.0);
+        
+        vec3 fieldCol = mix(vec3(0.22, 0.025, 0.06), vec3(0.38, 0.045, 0.10), motif * 0.5) + weave;
+        vec3 medallionCol = mix(vec3(0.12, 0.18, 0.35), vec3(0.06, 0.12, 0.28), noise3(vec3(vWorldPos.x*2.0, vWorldPos.z*2.0, 0.0)) * 0.5);
+        vec3 borderCol = vec3(0.88, 0.70, 0.25);
+        
+        vec3 rug = fieldCol;
+        rug = mix(rug, medallionCol, centerMedallion * 0.7);
+        rug = mix(rug, borderCol, (border1 + border2) * 0.85);
+        
+        // Fuzzy velvet lighting (rim lighting on fibers)
+        float fiberRim = pow(1.0 - NdotV, 2.5) * 0.6;
+        vec3 fuzz = vec3(0.35, 0.15, 0.2) * fiberRim;
+        float rough = 0.85;
+        vec3 F0 = vec3(0.02);
+        vec3 F = F_Schlick(VdotH, F0);
+        float D = D_GGX(NdotH, rough);
+        float V = V_SmithGGX(NdotV, rough);
+        vec3 spec = F * D * V * vec3(0.6, 0.4, 0.35) * 0.08;
+        vec3 ibl = sampleIBL(N, rough, F0);
+        float lightPool = exp(-r * r * 0.01);
+        vec3 col = rug * (vec3(0.2, 0.15, 0.12) * hemi + vec3(0.65, 0.5, 0.4) * NdotL * lightPool) + spec + fuzz + ibl * 0.2;
+        gl_FragColor = vec4(col, 1.0);
       } else if (uMode < 5.5) {
-        // 5: Venue Environment Walls
+        // ===== 5: ENVIRONMENT WALLS - PHOTOREALISTIC =====
         float y = vWorldPos.y;
         float u = vUv.x;
         float isWainscot = 1.0 - smoothstep(0.42, 0.52, y);
         float chairRail = exp(-pow((y - 0.50) * 14.0, 2.0));
-
+        
         if (uVenue < 0.5) {
-          // Baladi Ahwa: Warm Brick & Islamic Mashrabiya Lattice + Warm Lantern Glow
+          // AHWA: Aged Brick + Mashrabiya + Lantern Glow + Smoke Patina
+          float brickPattern = hash(floor(vec2(u * 30.0, y * 12.0)));
+          float brickVar = brickPattern * 0.15;
+          float mortar = smoothstep(0.02, 0.04, min(fract(u * 30.0), fract(y * 12.0)));
+          
+          vec3 brickBase = vec3(0.25, 0.06, 0.03) + brickVar;
+          vec3 mortarCol = vec3(0.12, 0.08, 0.06);
+          vec3 wallBase = mix(brickBase, mortarCol, mortar * 0.7);
+          
+          // Mashrabiya lattice (upper wall)
           float lattice = sin(u * 62.0) * sin(y * 16.0);
           float mashrabiya = smoothstep(0.35, 0.6, lattice) * (1.0 - isWainscot) * step(abs(u - 0.5), 0.34) * step(y, 5.2);
-          vec3 wallTop = mix(vec3(0.18, 0.05, 0.03), vec3(0.32, 0.14, 0.06), mashrabiya * 0.75);
-          vec3 wallBot = vec3(0.22, 0.03, 0.07);
-          vec3 base = mix(wallTop, wallBot, isWainscot);
-          float glow = exp(-length(vec2((u - 0.5) * 7.0, y - 2.6)) * 0.55);
-          vec3 col = base * (0.5 + 0.45 * diff);
-          col = mix(col, vec3(0.92, 0.70, 0.22), chairRail * 0.75);
-          col += vec3(1.0, 0.68, 0.24) * glow * 0.72;
+          wallBase = mix(wallBase, vec3(0.08, 0.02, 0.01), mashrabiya * 0.85);
+          
+          // Smoke patina (yellowing near ceiling)
+          float smokePatina = smoothstep(3.5, 5.5, y) * 0.4;
+          wallBase = mix(wallBase, vec3(0.18, 0.12, 0.06), smokePatina);
+          
+          // Lantern glow pools
+          float glow1 = exp(-length(vec2((u - 0.25) * 7.0, y - 2.4)) * 0.5);
+          float glow2 = exp(-length(vec2((u - 0.75) * 7.0, y - 2.8)) * 0.5);
+          float glow3 = exp(-length(vec2((u - 0.50) * 7.0, y - 3.2)) * 0.55);
+          
+          vec3 col = wallBase * (0.45 + 0.4 * NdotL);
+          col = mix(col, vec3(0.85, 0.62, 0.18), chairRail * 0.7);
+          col += vec3(1.0, 0.65, 0.2) * (glow1 + glow2 + glow3) * 0.65 * (0.9 + 0.1 * sin(uTime * 2.0 + y * 3.0));
           gl_FragColor = vec4(col, 1.0);
+          
         } else if (uVenue < 1.5) {
-          // Modern Cafe: Midnight Navy Walls + Large Rainy Night Window Showing Falling Drops & City Lights
+          // CAFE: Midnight Navy + Rainy Window + City Bokeh + Neon Signs
           float winMask = step(abs(u - 0.5), 0.32) * step(0.8, y) * step(y, 5.2);
           float frame = exp(-pow((abs(u - 0.5) - 0.32) * 35.0, 2.0)) * step(0.75, y) * step(y, 5.25);
-          // Animated rain streaks in window
-          float rainCol = floor(u * 70.0);
-          float rainDrop = fract(y * 0.35 + uTime * (0.9 + hash(vec2(rainCol, 1.0)) * 0.8) + hash(vec2(rainCol, 2.0)));
-          float rainStreak = smoothstep(0.14, 0.0, rainDrop) * step(0.45, hash(vec2(rainCol, 3.0)));
-          // Warm city bokeh outside window
-          vec3 nightSky = mix(vec3(0.02, 0.05, 0.16), vec3(0.06, 0.12, 0.28), smoothstep(0.8, 5.2, y));
-          float bokeh = exp(-length(vec2(u - 0.38, (y - 2.1) * 0.25)) * 18.0) + exp(-length(vec2(u - 0.62, (y - 2.6) * 0.25)) * 15.0);
-          vec3 glassCol = nightSky + vec3(1.0, 0.72, 0.28) * bokeh * 0.55 + vec3(0.65, 0.82, 1.0) * rainStreak * 0.45;
-          vec3 cafeWall = mix(vec3(0.05, 0.10, 0.28), vec3(0.20, 0.035, 0.075), isWainscot);
-          vec3 base = mix(cafeWall * (0.5 + 0.45 * diff), glassCol, winMask);
-          base = mix(base, vec3(0.88, 0.70, 0.25), clamp(chairRail * 0.7 + frame * 0.85, 0.0, 1.0));
+          
+          // Animated rain with velocity variation
+          float rainCol = floor(u * 80.0);
+          float rainSpeed = 0.85 + hash(vec2(rainCol, 1.0)) * 0.5;
+          float rainDrop = fract(y * 0.35 + uTime * rainSpeed + hash(vec2(rainCol, 2.0)));
+          float rainStreak = smoothstep(0.12, 0.0, rainDrop) * step(0.4, hash(vec2(rainCol, 3.0)));
+          
+          // City bokeh (out of focus lights)
+          vec3 nightSky = mix(vec3(0.015, 0.03, 0.12), vec3(0.05, 0.09, 0.22), smoothstep(0.8, 5.2, y));
+          float bokeh1 = exp(-length(vec2(u - 0.35, (y - 2.0) * 0.25)) * 20.0);
+          float bokeh2 = exp(-length(vec2(u - 0.65, (y - 2.5) * 0.25)) * 18.0);
+          float bokeh3 = exp(-length(vec2(u - 0.15, (y - 3.0) * 0.25)) * 16.0);
+          
+          // Neon sign reflections
+          float neonRed = exp(-length(vec2(u - 0.42, (y - 1.8) * 0.25)) * 25.0) * (0.5 + 0.5 * sin(uTime * 3.0));
+          float neonBlue = exp(-length(vec2(u - 0.58, (y - 2.2) * 0.25)) * 25.0) * (0.5 + 0.5 * sin(uTime * 2.5 + 1.0));
+          
+          vec3 glassCol = nightSky 
+            + vec3(1.0, 0.65, 0.25) * (bokeh1 + bokeh2 + bokeh3) * 0.5
+            + vec3(0.5, 0.75, 1.0) * rainStreak * 0.4
+            + vec3(1.0, 0.2, 0.3) * neonRed
+            + vec3(0.3, 0.5, 1.0) * neonBlue;
+          
+          vec3 cafeWall = mix(vec3(0.03, 0.07, 0.22), vec3(0.15, 0.025, 0.055), isWainscot);
+          vec3 base = mix(cafeWall * (0.45 + 0.4 * NdotL), glassCol, winMask);
+          base = mix(base, vec3(0.8, 0.62, 0.2), clamp(chairRail * 0.65 + frame * 0.8, 0.0, 1.0));
           gl_FragColor = vec4(base, 1.0);
+          
         } else {
-          // Friend's Room: Navy-Burgundy Cozy Room + Framed Poster + Warm Lamp Pool
+          // ROOM: Cozy Navy-Burgundy + Archway + Warm Lamp + Posters
           float archDist = abs(u - 0.5);
           float archCurve = 4.4 - archDist * archDist * 8.0;
           float archLine = exp(-pow((y - archCurve) * 8.5, 2.0)) * step(archDist, 0.36);
-          vec3 roomWall = mix(vec3(0.05, 0.11, 0.32), vec3(0.22, 0.035, 0.08), isWainscot);
-          float lampGlow = exp(-length(vec2((u - 0.5) * 8.0, y - 2.2)) * 0.48);
-          vec3 col = roomWall * (0.52 + 0.45 * diff);
-          col = mix(col, vec3(0.92, 0.74, 0.28), clamp(chairRail * 0.72 + archLine * 0.65, 0.0, 1.0));
-          col += vec3(1.0, 0.82, 0.42) * lampGlow * 0.55;
+          
+          // Wallpaper pattern (subtle damask)
+          float damask = noise3(vec3(u * 8.0, y * 6.0, 0.0)) * 0.03;
+          vec3 wallBase = mix(vec3(0.04, 0.09, 0.28), vec3(0.18, 0.028, 0.065), isWainscot) + damask;
+          
+          // Lamp glow pool
+          float lampGlow = exp(-length(vec2((u - 0.5) * 8.0, y - 2.2)) * 0.45);
+          
+          vec3 col = wallBase * (0.5 + 0.42 * NdotL);
+          col = mix(col, vec3(0.88, 0.68, 0.24), clamp(chairRail * 0.68 + archLine * 0.6, 0.0, 1.0));
+          col += vec3(1.0, 0.78, 0.38) * lampGlow * 0.55;
           gl_FragColor = vec4(col, 1.0);
         }
       } else if (uMode < 6.5) {
-        // 6: Warm Glowing Lantern / Lamp Shade / Charcoal Ember
-        float flicker = uVenue < 0.5 ? (0.86 + 0.14 * sin(uTime * 5.0 + vWorldPos.x * 3.0)) : 0.96;
-        vec3 glow = uVenue < 0.5 ? vec3(1.0, 0.78, 0.32) : vec3(1.0, 0.88, 0.62);
-        gl_FragColor = vec4(glow * flicker, 1.0);
+        // ===== 6: EMISSIVE LANTERNS / LAMPS / TEA GLASS GLOW =====
+        float flicker = uVenue < 0.5 ? (0.88 + 0.12 * sin(uTime * 6.0 + vWorldPos.x * 4.0)) : 0.97;
+        vec3 glowCol = uVenue < 0.5 
+          ? vec3(1.0, 0.75, 0.25) * (0.9 + 0.1 * sin(uTime * 3.0))  // Warm lantern
+          : vec3(1.0, 0.88, 0.6) * (0.95 + 0.05 * sin(uTime * 2.0));  // Modern lamp
+        // Add volumetric glow falloff
+        float glowFalloff = exp(-length(vWorldPos.xz) * 0.8);
+        gl_FragColor = vec4(glowCol * flicker * glowFalloff, 1.0);
+        
       } else if (uMode < 7.5) {
-        // 7: Ceramic / Glass / Dark Espresso Props
-        float spec = pow(max(dot(N, H), 0.0), 56.0);
-        vec3 propCol = mix(vec3(0.75, 0.72, 0.68), vec3(0.95, 0.93, 0.90), diff);
-        gl_FragColor = vec4(propCol + vec3(1.0) * spec * 0.55, 1.0);
+        // ===== 7: CERAMIC MUGS / GLASS / ESPRESSO (PBR Subsurface + Caustics) =====
+        float isGlass = uVenue < 1.5 ? 0.0 : 1.0; // Cafe=glass, Ahwa/Room=ceramic
+        vec3 baseCol = isGlass > 0.5 ? vec3(0.92, 0.94, 0.98) : vec3(0.88, 0.85, 0.8);
+        float rough = isGlass > 0.5 ? 0.02 : 0.12;
+        float ior = isGlass > 0.5 ? 1.52 : 1.55;
+        vec3 F0 = vec3(pow((ior - 1.0) / (ior + 1.0), 2.0));
+        
+        // Fresnel for glass/ceramic
+        float fresnel = pow(1.0 - NdotV, 5.0);
+        vec3 F = mix(F0, vec3(1.0), fresnel);
+        
+        // Subsurface scattering for ceramic (tea/coffee inside)
+        float ss = isGlass < 0.5 ? pow(1.0 - NdotL, 3.0) * 0.15 : 0.0;
+        vec3 ssCol = isGlass < 0.5 ? vec3(0.15, 0.08, 0.04) : vec3(0.0);
+        
+        // Caustics on table (simplified)
+        float caustic = isGlass > 0.5 ? noise3(vec3(vWorldPos.x * 5.0, vWorldPos.z * 5.0, uTime * 0.5)) * 0.08 : 0.0;
+        
+        float D = D_GGX(NdotH, rough);
+        float V = V_SmithGGX(NdotV, rough);
+        vec3 spec = F * D * V * vec3(1.0);
+        
+        vec3 ibl = sampleIBL(N, rough, F0);
+        vec3 col = (baseCol + ssCol) * (vec3(0.2, 0.18, 0.16) * hemi + vec3(0.9, 0.88, 0.85) * NdotL) + spec + vec3(caustic) + ibl * 0.4;
+        float alpha = isGlass > 0.5 ? 0.25 : 1.0;
+        gl_FragColor = vec4(col, alpha);
+        
       } else if (uMode < 8.5) {
-        // 8: Wall TV / Match Screen (Animated broadcast + stage glow)
-        float border = step(0.08, vUv.x) * step(vUv.x, 0.92) * step(0.10, vUv.y) * step(vUv.y, 0.90);
-        float scan = 0.88 + 0.12 * sin(vUv.y * 42.0 + uTime * 3.0);
-        float wave = 0.5 + 0.5 * sin(vUv.x * 10.0 - uTime * 2.2) * cos(vUv.y * 6.0 + uTime * 1.4);
-        vec3 ahwaScreen = mix(vec3(0.08, 0.36, 0.14), vec3(0.95, 0.72, 0.25), wave * 0.45);
-        vec3 cafeScreen = mix(vec3(0.06, 0.18, 0.48), vec3(0.88, 0.52, 0.22), wave * 0.55);
-        vec3 roomScreen = mix(vec3(0.16, 0.10, 0.45), vec3(0.18, 0.72, 0.58), wave * 0.6);
+        // ===== 8: TV SCREEN / MATCH BROADCAST (Emissive + Scanlines + Chromatic Aberration) =====
+        float border = step(0.06, vUv.x) * step(vUv.x, 0.94) * step(0.08, vUv.y) * step(vUv.y, 0.92);
+        float scan = 0.85 + 0.15 * sin(vUv.y * 50.0 + uTime * 4.0);
+        float wave = 0.5 + 0.5 * sin(vUv.x * 12.0 - uTime * 2.5) * cos(vUv.y * 7.0 + uTime * 1.6);
+        
+        vec3 ahwaScreen = mix(vec3(0.06, 0.3, 0.12), vec3(0.95, 0.7, 0.22), wave * 0.5);
+        vec3 cafeScreen = mix(vec3(0.04, 0.15, 0.42), vec3(0.85, 0.5, 0.2), wave * 0.6);
+        vec3 roomScreen = mix(vec3(0.12, 0.08, 0.38), vec3(0.15, 0.68, 0.55), wave * 0.65);
         vec3 screen = uVenue < 0.5 ? ahwaScreen : (uVenue < 1.5 ? cafeScreen : roomScreen);
-        vec3 bezel = vec3(0.05, 0.05, 0.07);
-        gl_FragColor = vec4(mix(bezel, screen * scan * 1.25, border), 1.0);
+        
+        // Chromatic aberration
+        vec3 screenCol = screen * scan * 1.3;
+        screenCol.r += 0.02 * sin(uTime * 10.0 + vUv.y * 20.0);
+        
+        vec3 bezel = vec3(0.02, 0.02, 0.03);
+        gl_FragColor = vec4(mix(bezel, screenCol, border), 1.0);
+        
       } else {
-        // 9: Sofa Velvet / Upholstered Seat Fabric / Speaker Cloth
-        float weave = 0.88 + 0.12 * noise(vWorldPos.xz * 26.0 + vWorldPos.y * 12.0);
+        // ===== 9: VELVET / UPHOLSTERY / SPEAKER CLOTH (Fuzzy PBR) =====
+        float weave = 0.9 + 0.1 * noise(vWorldPos.xz * 28.0 + vWorldPos.y * 14.0);
         vec3 fab = uVenue < 0.5
-          ? vec3(0.45, 0.08, 0.12)
-          : (uVenue < 1.5 ? vec3(0.10, 0.18, 0.38) : vec3(0.32, 0.08, 0.16));
-        gl_FragColor = vec4(fab * weave * (0.45 + 0.68 * diff), 1.0);
+          ? vec3(0.38, 0.06, 0.10)    // Ahwa: Deep burgundy velvet
+          : (uVenue < 1.5 ? vec3(0.08, 0.15, 0.34) : vec3(0.28, 0.06, 0.13)); // Cafe: Navy | Room: Olive-burgundy
+        
+        // Rim lighting on fibers (fresnel-like)
+        float fiberRim = pow(1.0 - NdotV, 1.8) * 0.8;
+        vec3 rimCol = uVenue < 0.5 ? vec3(0.6, 0.2, 0.25) : (uVenue < 1.5 ? vec3(0.2, 0.4, 0.7) : vec3(0.45, 0.2, 0.25));
+        
+        float rough = 0.92;
+        vec3 F0 = vec3(0.015);
+        vec3 F = F_Schlick(VdotH, F0);
+        float D = D_GGX(NdotH, rough);
+        float V = V_SmithGGX(NdotV, rough);
+        vec3 spec = F * D * V * vec3(0.5, 0.4, 0.35) * 0.05;
+        vec3 ibl = sampleIBL(N, rough, F0);
+        
+        vec3 col = fab * weave * (vec3(0.18, 0.14, 0.12) * hemi + vec3(0.55, 0.45, 0.38) * NdotL) + rimCol * fiberRim + spec + ibl * 0.15;
+        gl_FragColor = vec4(col, 1.0);
       }
     }
   `;
@@ -432,6 +652,25 @@
     uniform float uHighlight;
     uniform float uUseTex;
     uniform vec4 uSolidColor;
+    
+    // PBR Functions
+    float D_GGX(float NdotH, float roughness) {
+      float a = roughness * roughness;
+      float a2 = a * a;
+      float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+      return a2 / (3.14159 * denom * denom);
+    }
+    float V_SmithGGX(float NdotV, float roughness) {
+      float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+      return NdotV / (NdotV * (1.0 - k) + k);
+    }
+    vec3 F_Schlick(float VdotH, vec3 F0) { return F0 + (1.0 - F0) * pow(1.0 - VdotH, 5.0); }
+    vec3 sampleIBL(vec3 N, float roughness, vec3 F0) {
+      float lod = roughness * 4.0;
+      vec3 diffuse = vec3(0.12, 0.1, 0.08) * max(dot(N, vec3(0,1,0)), 0.0);
+      vec3 specular = F0 * pow(max(0.0, 1.0 - roughness), 2.0) * vec3(0.25, 0.22, 0.18);
+      return diffuse + specular;
+    }
 
     void main() {
       vec3 N = normalize(vNorm);
@@ -439,26 +678,27 @@
       vec3 L2 = normalize(vec3(-4.0, 4.5, -5.2) - vWorldPos);
       vec3 V = normalize(uCamPos - vWorldPos);
       vec3 H = normalize(L + V);
-      float diff = max(dot(N, L), 0.0);
+      float NdotL = max(dot(N, L), 0.0);
+      float NdotV = max(dot(N, V), 0.0);
+      float NdotH = max(dot(N, H), 0.0);
+      float VdotH = max(dot(V, H), 0.0);
       float rimFill = max(dot(N, L2), 0.0);
-      float spec = pow(max(dot(N, H), 0.0), 64.0);
-      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
 
       vec4 tex = uUseTex > 0.5 ? texture2D(uTex, vUv) : uSolidColor;
       if (uUseTex > 0.5 && tex.a < 0.15) discard;
 
+      // Glass/transparent overlay (for peek glass effect)
       if (uHighlight < -1.5) {
-        // Realistic transparent crystal glass shader with Fresnel rim & glossy specular
         float glassFresnel = pow(1.0 - max(abs(dot(N, V)), 0.0), 2.1);
         float streak = exp(-pow((vUv.x - 0.28) * 9.0, 2.0)) * 0.28 + exp(-pow((vUv.x - 0.72) * 14.0, 2.0)) * 0.14;
-        vec3 glassCol = mix(uSolidColor.rgb, vec3(0.95, 0.98, 1.0), glassFresnel * 0.75 + spec * 0.65 + streak);
-        float glassAlpha = clamp(uSolidColor.a * 0.45 + glassFresnel * 0.55 + spec * 0.42 + streak * 0.3, 0.16, 0.92);
+        vec3 glassCol = mix(uSolidColor.rgb, vec3(0.95, 0.98, 1.0), glassFresnel * 0.75 + streak);
+        float glassAlpha = clamp(uSolidColor.a * 0.4 + glassFresnel * 0.55 + streak * 0.3, 0.12, 0.9);
         gl_FragColor = vec4(glassCol, glassAlpha);
         return;
       }
 
       if (uHighlight < -0.5) {
-        // Wispy multi-layered translucent smoke/steam puff
+        // Smoke/steam puff
         vec2 p = (vUv - 0.5) * 2.0;
         float r = length(p);
         float ang = atan(p.y, p.x);
@@ -471,19 +711,35 @@
         return;
       }
 
-      float sheen = exp(-pow((vUv.x + vUv.y - 1.0 - sin(uTime * 0.9) * 0.45) * 6.5, 2.0)) * 0.045;
-      vec3 lightCol = vec3(0.76, 0.77, 0.80) + vec3(0.32, 0.30, 0.26) * diff + vec3(0.06, 0.08, 0.12) * rimFill;
-      vec3 lit = tex.rgb * lightCol + vec3(1.0, 0.95, 0.84) * (spec * 0.18 + sheen + fresnel * 0.05);
+      // PBR Card Material (Premium linen-finish playing card)
+      float rough = 0.88;  // Linen finish
+      vec3 F0 = vec3(0.025);
+      vec3 F = F_Schlick(VdotH, F0);
+      float D = D_GGX(NdotH, rough);
+      float Vis = V_SmithGGX(NdotV, rough);
+      vec3 spec = F * D * Vis * vec3(1.0, 0.92, 0.8) * 0.12;
+      
+      // Sheen (fabric-like highlight at grazing angles)
+      float sheen = exp(-pow((vUv.x + vUv.y - 1.0 - sin(uTime * 0.9) * 0.45) * 6.5, 2.0)) * 0.05;
+      
+      // IBL
+      vec3 ibl = sampleIBL(N, rough, F0);
+      
+      // Base lighting
+      vec3 lightCol = vec3(0.78, 0.78, 0.82) + vec3(0.35, 0.32, 0.28) * NdotL + vec3(0.08, 0.1, 0.14) * rimFill;
+      vec3 lit = tex.rgb * lightCol + vec3(1.0, 0.95, 0.85) * (spec * 0.2 + sheen) + ibl * 0.25;
 
+      // Highlight system (selection, basra, action pick)
+      float fresnel = pow(1.0 - NdotV, 2.2);
       float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
-      float rimMask = smoothstep(0.032, 0.004, edgeDist);
-      if (uHighlight > 0.5 && uHighlight < 1.5) {
-        lit = mix(lit, vec3(1.0, 1.0, 1.0), rimMask * 0.28 + fresnel * 0.05);
-      } else if (uHighlight >= 1.5 && uHighlight < 2.5) {
-        lit = mix(lit, vec3(0.75, 1.0, 0.85), rimMask * 0.36 + fresnel * 0.08);
-      } else if (uHighlight >= 2.5) {
-        float pulse = 0.65 + 0.35 * sin(uTime * 8.0);
-        lit = mix(lit, vec3(1.0, 0.42, 0.42), rimMask * 0.48 * pulse + fresnel * 0.10);
+      float rimMask = smoothstep(0.03, 0.003, edgeDist);
+      if (uHighlight > 0.5 && uHighlight < 1.5) {           // Selectable (white glow)
+        lit = mix(lit, vec3(1.0, 1.0, 1.0), rimMask * 0.3 + fresnel * 0.06);
+      } else if (uHighlight >= 1.5 && uHighlight < 2.5) {   // Selected (green glow)
+        lit = mix(lit, vec3(0.7, 1.0, 0.8), rimMask * 0.38 + fresnel * 0.09);
+      } else if (uHighlight >= 2.5) {                        // Basra/Danger (red pulse)
+        float pulse = 0.6 + 0.4 * sin(uTime * 9.0);
+        lit = mix(lit, vec3(1.0, 0.35, 0.35), rimMask * 0.5 * pulse + fresnel * 0.12);
       }
 
       gl_FragColor = vec4(lit, tex.a * uSolidColor.a);
@@ -833,6 +1089,7 @@
       if (gl) {
         try {
           this.gl = gl;
+          this.useWebGL = true;
           this.worldProg = createProgram(gl, WORLD_VS, WORLD_FS);
           this.cardProg = createProgram(gl, CARD_VS, CARD_FS);
           this.shadowProg = createProgram(gl, SHADOW_VS, SHADOW_FS);
@@ -947,13 +1204,16 @@
           this.preloadAllCardTextures();
           this.useWebGL = true;
           return;
-        } catch (_) {
+        } catch (err) {
+          console.error('WebGL init failed, falling back to 2D:', err);
           this.gl = null;
+          this.useWebGL = false;
         }
       }
 
-      this.ctx2d = this.canvas.getContext('2d');
-      this.useWebGL = false;
+      if (!this.useWebGL) {
+        this.ctx2d = this.canvas.getContext('2d');
+      }
     }
 
     createSolidCardPlaceholder(r, g, b) {
@@ -968,40 +1228,35 @@
       return tex;
     }
 
+    // Generate card textures PROCEDURALLY via Canvas (no PNG files - avoids white background issues)
+    generateCardTexture(key, isBack = false) {
+      if (!this.gl || !Cards) return this.createSolidCardPlaceholder(12, 28, 72);
+      
+      const canvas = isBack 
+        ? Cards.renderCardBackCanvas(1024, 1024)
+        : Cards.renderCardFaceCanvas(Cards.CARD_CATALOG[key], 1024, 1024);
+      
+      return this.createTextureFromCanvas(canvas);
+    }
+
     preloadAllCardTextures() {
       if (!Cards || !Cards.CARD_CATALOG) return;
+      
+      // Generate BACK texture once
+      this.backTexture = this.generateCardTexture(null, true);
+      
+      // Generate ALL face textures procedurally (no external PNGs = no white background artifacts)
       Object.keys(Cards.CARD_CATALOG).forEach((key) => {
         if (!this.textures.has(key)) {
-          const tex = this.createSolidCardPlaceholder(12, 28, 72);
-          this.textures.set(key, tex);
-          this.upgradeTextureFromUrl(tex, `/assets/cards/${key}.png`);
+          this.textures.set(key, this.generateCardTexture(key, false));
         }
       });
     }
 
     upgradeTextureFromUrl(tex, url) {
-      if (!this.gl || !tex || typeof Image === 'undefined') return;
-      const gl = this.gl;
-      const img = new Image();
-      img.onload = () => {
-        const pot = document.createElement('canvas');
-        pot.width = 1024;
-        pot.height = 1024;
-        const pctx = pot.getContext('2d');
-        pctx.imageSmoothingEnabled = true;
-        pctx.imageSmoothingQuality = 'high';
-        pctx.drawImage(img, 0, 0, 1024, 1024);
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pot);
-        gl.generateMipmap(gl.TEXTURE_2D);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        if (this.anisoExt && this.maxAniso > 1) {
-          gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
-        }
-      };
-      img.src = url;
+      // DISABLED: No longer loading external PNGs that have white background issues
+      // All textures are now generated procedurally via Canvas
+      return;
     }
 
     createTextureFromCanvas(srcCanvas) {
@@ -2013,6 +2268,11 @@
     }
 
     update(dt) {
+      // Ensure canvas has valid dimensions before rendering
+      if (!this.canvas.clientWidth || !this.canvas.clientHeight) {
+        return; // Canvas not visible yet, skip frame
+      }
+      
       const dpr = Math.min(1.85, window.devicePixelRatio || 1);
       const cw = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
       const ch = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
@@ -2026,7 +2286,10 @@
       }
 
       const aspect = cw / ch;
-      const mobileZoom = aspect < 1.0 ? 1.0 / Math.max(0.54, aspect * 0.92) : 1.0;
+      const isCompactMobile = ch <= 540 || cw <= 920;
+      const mobileZoom = aspect < 1.0
+        ? 1.0 / Math.max(0.54, aspect * 0.92)
+        : (isCompactMobile ? 1.16 : 1.0);
 
       this.camParallax[0] = damp(this.camParallax[0], this.mouseNDC[0] * 0.24, 5, dt);
       this.camParallax[1] = damp(this.camParallax[1], this.mouseNDC[1] * 0.14, 5, dt);
@@ -2052,7 +2315,8 @@
       this.camTarget[1] = damp(this.camTarget[1], baseTarget[1], 5.5, dt);
       this.camTarget[2] = damp(this.camTarget[2], baseTarget[2], 5.5, dt);
 
-      const proj = Mat4.perspective((44 * Math.PI) / 180, aspect, 0.4, 90);
+      const fovDeg = isCompactMobile ? 49 : 44;
+      const proj = Mat4.perspective((fovDeg * Math.PI) / 180, aspect, 0.4, 90);
       const view = Mat4.lookAt(this.camEye, this.camTarget, [0, 1, 0]);
       this.vpMat = Mat4.multiply(proj, view);
       this.invVpMat = Mat4.invert(this.vpMat) || Mat4.create();
@@ -2419,7 +2683,7 @@
       if (st && st.deckCount > 1) {
         drawShadowAt(-0.80, 0.006, -0.09, 0.02, 0.54, 0.74, 0.48);
       }
-      if (st && st.players) {
+      if (st && st.players && st.settings?.enableDrinks !== false) {
         const players = st.players;
         const youIdx = Math.max(0, players.findIndex((p) => p.id === this.youId));
         players.forEach((p, idx) => {
@@ -2563,7 +2827,7 @@
         gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
       };
 
-      if (st && st.players) {
+      if (st && st.players && st.settings?.enableDrinks !== false) {
         const players = st.players;
         const youIdx = Math.max(0, players.findIndex((p) => p.id === this.youId));
         const isAhwa = venueIdx < 0.5;

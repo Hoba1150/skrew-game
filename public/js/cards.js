@@ -756,40 +756,48 @@
       }
     }
 
-    // Top & Bottom Scalloped Corner Badges
+    // Top & Bottom Scalloped Corner Badges - FIXED: no white overflow
     const drawBadge = (cy, upsideDown) => {
       ctx.save();
       ctx.translate(DESIGN_W / 2, cy);
       if (upsideDown) ctx.rotate(Math.PI);
 
-      // Shield backing tab
+      // Badge Circle ONLY - clean, no overflow shield
       ctx.beginPath();
-      ctx.moveTo(-54, -26);
-      ctx.lineTo(54, -26);
-      ctx.lineTo(34, 15);
-      ctx.quadraticCurveTo(0, 32, -34, 15);
-      ctx.closePath();
-      ctx.fillStyle = frameGrad;
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      // Deep metallic gradient for badge
+      const badgeGrad = ctx.createRadialGradient(-6, -6, 2, 0, 0, 28);
+      badgeGrad.addColorStop(0, c.frameHi);
+      badgeGrad.addColorStop(0.5, c.frame);
+      badgeGrad.addColorStop(1, c.frameLo);
+      ctx.fillStyle = badgeGrad;
       ctx.fill();
-
-      // Badge Circle
+      
+      // Inner dark ring
       ctx.beginPath();
-      ctx.arc(0, -1, 26, 0, Math.PI * 2);
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
       ctx.fillStyle = c.bottom;
       ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = c.frameHi;
+      
+      // Gold rim
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = c.accent;
       ctx.stroke();
 
-      ctx.font = CARD_FONT(900, card.badge.length >= 2 ? 26 : 31);
+      // Badge text with gold stroke
+      ctx.font = CARD_FONT(900, card.badge.length >= 2 ? 28 : 34);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#000000';
+      ctx.strokeText(card.badge, 0, 1);
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(card.badge, 0, 0);
+      ctx.fillText(card.badge, 0, 1);
       ctx.restore();
     };
-    drawBadge(58, false);
-    drawBadge(DESIGN_H - 58, true);
+    // Position badges INSIDE the inner frame (pad + 20 + 28 = 70 from edge)
+    drawBadge(pad + 20 + 28, false);
+    drawBadge(DESIGN_H - (pad + 20 + 28), true);
 
     // 5. Center Artwork
     const cx = DESIGN_W / 2;

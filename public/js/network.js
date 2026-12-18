@@ -329,11 +329,13 @@
       this.localState = Engine.createGame({
         players,
         includeRamadan: config.includeRamadan !== false,
+        enableDrinks: config.enableDrinks !== false,
+        isOffline: true,
         venue: config.venue || 'ahwa',
         totalRounds: 5,
         botDifficulty: config.botDifficulty || 'medium',
         peekDurationMs: 5000,
-        turnDurationMs: 20000,
+        turnDurationMs: 30000,
         pauseBankMs: 120000
       });
 
@@ -606,6 +608,7 @@
         members: [{ id: this.youId, name, isBot: false, conn: null, connected: true }],
         settings: {
           includeRamadan: opts.includeRamadan !== false,
+          enableDrinks: opts.enableDrinks !== false,
           venue: opts.venue || 'ahwa',
           botCount: Math.max(0, Math.min(5, Number(opts.botCount) || 0))
         },
@@ -894,6 +897,7 @@
     updateRoomSettings(settings) {
       if (this.mode === 'p2p-host' && this.p2pRoom && !this.p2pRoom.gameState) {
         if (typeof settings.includeRamadan === 'boolean') this.p2pRoom.settings.includeRamadan = settings.includeRamadan;
+        if (typeof settings.enableDrinks === 'boolean') this.p2pRoom.settings.enableDrinks = settings.enableDrinks;
         if (typeof settings.venue === 'string') this.p2pRoom.settings.venue = settings.venue;
         if (settings.botCount !== undefined) {
           this.p2pRoom.settings.botCount = Math.max(0, Math.min(5, Number(settings.botCount) || 0));
@@ -924,6 +928,8 @@
         this.p2pRoom.gameState = Engine.createGame({
           players: allPlayers.map((p) => ({ id: p.id, name: p.name, isBot: p.isBot })),
           includeRamadan: this.p2pRoom.settings.includeRamadan,
+          enableDrinks: this.p2pRoom.settings.enableDrinks !== false,
+          isOffline: false,
           venue: this.p2pRoom.settings.venue,
           totalRounds: 5
         });

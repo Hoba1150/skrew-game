@@ -37,8 +37,8 @@
           <p class="hero-sub">5 جولات حاسمة — اختر مكان القعدة والعب أوفلاين أو أونلاين</p>
           <div class="hero-highlights">
             <span>🫖 قهوة بلدي / كافيه / غرفة</span>
-            <span>⏱️ 5ث حفظ / 20ث دور</span>
-            <span>⏸ بنك 120ث إيقاف</span>
+            <span>⏱️ 5ث حفظ / 30ث دور</span>
+            <span>⏸ بنك 120ث إيقاف (أونلاين)</span>
             <span>🎲 جولة تصويت ×2 / ×4</span>
           </div>
         </div>
@@ -93,6 +93,10 @@
           <label class="toggle-row">
             <span>تفعيل كروت رمضان (المدفع، الخشاف، المسحراتي)</span>
             <input id="off-ramadan" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span>تفعيل المشروبات والشيشة</span>
+            <input id="off-drinks" type="checkbox" checked />
           </label>
           <button id="btn-start-offline" class="btn btn-gold btn-full btn-lg">اجلس على الترابيزة ▶</button>
         </div>
@@ -186,6 +190,10 @@
           <span>تفعيل كروت رمضان</span>
           <input id="on-ramadan" type="checkbox" checked />
         </label>
+        <label class="toggle-row">
+          <span>تفعيل المشروبات والشيشة</span>
+          <input id="on-drinks" type="checkbox" checked />
+        </label>
         <button id="btn-start-online" class="btn btn-gold btn-full btn-lg">ابدأ اللعب ▶</button>
       </div>
 
@@ -214,14 +222,10 @@
             <circle class="ring-bg" cx="12" cy="12" r="9"></circle>
             <circle class="ring-fg" id="timer-ring-fg" cx="12" cy="12" r="9" stroke-dasharray="56.55" stroke-dashoffset="0"></circle>
           </svg>
-          <span id="timer-text">20ث</span>
+          <span id="timer-text">30ث</span>
         </span>
       </div>
       <div class="row-btns">
-        <button id="btn-drink-menu" class="btn btn-maroon btn-sm" title="قائمة المشروبات">☕ مشروبي</button>
-        <button id="btn-sip-drink" class="btn btn-ghost btn-sm" title="اشرب من مشروبك">🥤 اشرب</button>
-        <button id="btn-smoke-menu" class="btn btn-maroon btn-sm hidden" title="طلب شيشة أو سجاير (القهوة البلدي فقط)">💨 شيشة / سجاير</button>
-        <button id="btn-puff-smoke" class="btn btn-ghost btn-sm hidden" title="اشرب شيشة أو سيجارة">💨 اشرب شيشة</button>
         <button id="btn-pause-game" class="btn btn-maroon btn-sm" title="إيقاف مؤقت (120ث)">⏸ إيقاف (120ث)</button>
         <button id="btn-zoom-in" class="btn btn-ghost btn-icon" title="تكبير">+</button>
         <button id="btn-zoom-out" class="btn btn-ghost btn-icon" title="تصغير">−</button>
@@ -231,6 +235,21 @@
         <button id="btn-exit-game" class="btn btn-danger btn-icon" title="خروج">✕</button>
       </div>
     </header>
+
+    <div id="hud-drinks-bar" class="hud-drinks-bar">
+      <button id="btn-drink-menu" class="btn btn-maroon btn-xs" title="قائمة المشروبات">☕ مشروبي</button>
+      <button id="btn-sip-drink" class="btn btn-ghost btn-xs" title="اشرب من مشروبك">🥤 اشرب</button>
+      <button id="btn-smoke-menu" class="btn btn-maroon btn-xs hidden" title="طلب شيشة أو سجاير (القهوة البلدي فقط)">💨 شيشة / سجاير</button>
+      <button id="btn-puff-smoke" class="btn btn-ghost btn-xs hidden" title="اشرب شيشة أو سيجارة">💨 اشرب شيشة</button>
+    </div>
+
+    <div id="portrait-lock-overlay" class="portrait-lock-overlay">
+      <div class="portrait-lock-card">
+        <div class="portrait-lock-icon">📱↻</div>
+        <h3>اقلب الهاتف أفقياً</h3>
+        <p>لأفضل تجربة لعب ومنظور واضح للطاولة والكروت، يرجى تدوير الهاتف بالعرض (Landscape).</p>
+      </div>
+    </div>
 
     <div id="action-dock" class="action-dock">
       <span id="dock-hint" class="dock-hint hidden"></span>

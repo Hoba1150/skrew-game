@@ -93,7 +93,8 @@
     const rand = rng || cryptoRand;
     let copy = arr.slice();
     // Genuine multi-pass shuffle: Fisher-Yates + deck cut + Fisher-Yates
-    for (let pass = 0; pass < 3; pass++) {
+    const passes = rng ? 3 : 5;
+    for (let pass = 0; pass < passes; pass++) {
       for (let i = copy.length - 1; i > 0; i--) {
         const j = Math.floor(rand() * (i + 1));
         const tmp = copy[i];
@@ -134,12 +135,14 @@
     const venue = cfg.venue || 'ahwa';
     const settings = {
       includeRamadan: cfg.includeRamadan !== false,
+      enableDrinks: cfg.enableDrinks !== false,
+      isOffline: !!cfg.isOffline,
       totalRounds,
       venue,
       botDifficulty: cfg.botDifficulty || 'medium',
       basraWindowMs: Number(cfg.basraWindowMs) || 4000,
       peekDurationMs: Number(cfg.peekDurationMs) || 5000,
-      turnDurationMs: Number(cfg.turnDurationMs) || 20000,
+      turnDurationMs: Number(cfg.turnDurationMs) || 30000,
       pauseBankMs: Number(cfg.pauseBankMs) || 120000,
       voteDurationMs: Number(cfg.voteDurationMs) || 12000,
       mesaharatyDurationMs: Number(cfg.mesaharatyDurationMs) || 10000
@@ -326,12 +329,17 @@
       p.lastRoundApplied = 0;
       p.peekExpiresAt = null;
       p.initialPeekIndices = [];
+    });
 
-      for (let i = 0; i < 4; i++) {
+    // Deal round-robin (1 card per player x 4 rounds)
+    for (let i = 0; i < 4; i++) {
+      state.players.forEach((p) => {
         const card = rawDeck.pop();
         p.cards.push(makeCardSlot(card, false));
-      }
+      });
+    }
 
+    state.players.forEach((p) => {
       if (isRound5NoPeek) {
         p.peekReady = true;
       } else if (p.isBot) {
@@ -667,6 +675,9 @@
 
   // --- Global Pause System (120s Bank per Player) ---
   function pauseGame(state, playerId) {
+    if (state.settings.isOffline) {
+      return { ok: false, error: 'الإيقاف المؤقت متاح في اللعب الأونلاين فقط' };
+    }
     if (state.round === 4) {
       return { ok: false, error: 'الجولة الرابعة بدون إيقاف مؤقت تماماً!' };
     }
@@ -1934,7 +1945,7 @@
       multiplierRound: state.multiplierRound,
       multiplierVote: state.multiplierVote,
       mesaharatyWindow: state.mesaharatyWindow,
-      pauseAllowed: state.round !== 4,
+      pauseAllowed: !state.settings.isOffline && state.round !== 4,
       pauseState: state.pauseState,
       settings: state.settings,
       phase: state.phase,
