@@ -1228,27 +1228,14 @@
       return tex;
     }
 
-    // Generate card textures PROCEDURALLY via Canvas (no PNG files - avoids white background issues)
-    generateCardTexture(key, isBack = false) {
-      if (!this.gl || !Cards) return this.createSolidCardPlaceholder(12, 28, 72);
-      
-      const canvas = isBack 
-        ? Cards.renderCardBackCanvas(1024, 1024)
-        : Cards.renderCardFaceCanvas(Cards.CARD_CATALOG[key], 1024, 1024);
-      
-      return this.createTextureFromCanvas(canvas);
-    }
-
     preloadAllCardTextures() {
-      if (!Cards || !Cards.CARD_CATALOG) return;
-      
-      // Generate BACK texture once
-      this.backTexture = this.generateCardTexture(null, true);
-      
-      // Generate ALL face textures procedurally (no external PNGs = no white background artifacts)
+      if (!this.gl || !Cards || !Cards.CARD_CATALOG) return;
+      this.upgradeTextureFromUrl(this.backTexture, '/assets/cards/back.png');
       Object.keys(Cards.CARD_CATALOG).forEach((key) => {
         if (!this.textures.has(key)) {
-          this.textures.set(key, this.generateCardTexture(key, false));
+          const tex = this.createSolidCardPlaceholder(12, 28, 72);
+          this.textures.set(key, tex);
+          this.upgradeTextureFromUrl(tex, `/assets/cards/${key}.png`);
         }
       });
     }
