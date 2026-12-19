@@ -113,7 +113,9 @@
     currentGfxQuality = ['low', 'normal', 'high', 'ultra'].includes(level) ? level : 'high';
     localStorage.setItem(GFX_STORAGE_KEY, currentGfxQuality);
     if ($('home-gfx-quality')) $('home-gfx-quality').value = currentGfxQuality;
-    if ($('game-gfx-quality')) $('game-gfx-quality').value = currentGfxQuality;
+    document.querySelectorAll('#home-gfx-pills .gfx-pill').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.quality === currentGfxQuality);
+    });
     if (scene && typeof scene.setQuality === 'function') {
       scene.setQuality(currentGfxQuality);
     }
@@ -126,10 +128,13 @@
     $('home-gfx-quality').value = currentGfxQuality;
     $('home-gfx-quality').addEventListener('change', (e) => applyGfxQuality(e.target.value, true));
   }
-  if ($('game-gfx-quality')) {
-    $('game-gfx-quality').value = currentGfxQuality;
-    $('game-gfx-quality').addEventListener('change', (e) => applyGfxQuality(e.target.value, true));
-  }
+  document.querySelectorAll('#home-gfx-pills .gfx-pill').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.quality === currentGfxQuality);
+    btn.addEventListener('click', () => {
+      SFX.flip();
+      applyGfxQuality(btn.dataset.quality, true);
+    });
+  });
 
   function ensureScene3D() {
     if (scene) return;

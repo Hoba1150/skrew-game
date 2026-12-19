@@ -18,16 +18,10 @@
     <div class="home-wrap">
       <div class="home-topbar">
         <div class="brand-chip">
-          <span class="crescent-dot">🌙</span>
+          <img src="/assets/ui/card_emblem.jpg" alt="" class="brand-emblem-mini" />
           <span>SKREW • سكرو</span>
         </div>
         <div class="row-btns">
-          <select id="home-gfx-quality" class="btn btn-ghost btn-sm gfx-select" title="جودة الجرافيك (دقة الكروت عالية دائماً)">
-            <option value="low">جرافيك: ضعيف</option>
-            <option value="normal">جرافيك: عادي</option>
-            <option value="high" selected>جرافيك: قوي</option>
-            <option value="ultra">جرافيك: خارق</option>
-          </select>
           <button id="btn-open-rules" class="btn btn-ghost btn-sm">📖 الكروت والقوانين (64)</button>
           <button id="btn-home-mute" class="btn btn-ghost btn-icon" title="الصوت">🔊</button>
           <button id="btn-install-pwa" class="btn btn-gold btn-sm hidden">📲 تثبيت التطبيق</button>
@@ -35,19 +29,37 @@
       </div>
 
       <div class="hero-banner">
-        <div class="hero-crescent-glow" aria-hidden="true"></div>
-        <div id="hero-fan" class="hero-fan" aria-hidden="true"></div>
+        <div class="hero-crest-wrap" aria-hidden="true">
+          <img src="/assets/ui/card_emblem.jpg" alt="" class="hero-crest" />
+        </div>
         <div class="hero-copy">
-          <div class="hero-badge">✦ النسخة الكلاسيكية + إصدار رمضان ✦</div>
+          <div class="hero-badge">✦ النسخة الكلاسيكية • إصدار رمضان ✦</div>
           <h1 class="hero-title">سكرو</h1>
-          <p class="hero-sub">5 جولات حاسمة — اختر مكان القعدة والعب أوفلاين أو أونلاين</p>
+          <p class="hero-sub">طاولة 3D بأجواء حية — 5 جولات حاسمة، أوفلاين أو أونلاين مع أصحابك</p>
           <div class="hero-highlights">
             <span>🫖 قهوة بلدي / كافيه / غرفة</span>
-            <span>⏱️ 5ث حفظ / 30ث دور</span>
-            <span>⏸ بنك 120ث إيقاف (أونلاين)</span>
             <span>🔥 الجولة الأخيرة ×2 / ×4</span>
+            <span>🥁 مسحراتي بدون تدبيل</span>
           </div>
         </div>
+        <div id="hero-fan" class="hero-fan" aria-hidden="true"></div>
+      </div>
+
+      <!-- Pre-game Graphics Quality Bar (Before Starting) -->
+      <div class="gfx-pregame-bar" role="group" aria-label="جودة الجرافيك">
+        <span class="gfx-bar-label">🎨 جودة الجرافيك <small>(دقة الكروت ثابتة عالية دائماً)</small></span>
+        <div class="gfx-pills" id="home-gfx-pills">
+          <button type="button" class="gfx-pill" data-quality="low">ضعيف</button>
+          <button type="button" class="gfx-pill" data-quality="normal">عادي</button>
+          <button type="button" class="gfx-pill active" data-quality="high">قوي</button>
+          <button type="button" class="gfx-pill" data-quality="ultra">خارق</button>
+        </div>
+        <select id="home-gfx-quality" class="hidden" aria-hidden="true">
+          <option value="low">ضعيف</option>
+          <option value="normal">عادي</option>
+          <option value="high" selected>قوي</option>
+          <option value="ultra">خارق</option>
+        </select>
       </div>
 
       <div class="home-grid">
@@ -331,12 +343,6 @@
         </span>
       </div>
       <div class="row-btns">
-        <select id="game-gfx-quality" class="btn btn-ghost btn-sm gfx-select" title="جودة الجرافيك (دقة الكروت ثابتة عالية)">
-          <option value="low">ضعيف</option>
-          <option value="normal">عادي</option>
-          <option value="high" selected>قوي</option>
-          <option value="ultra">خارق</option>
-        </select>
         <button id="btn-pause-game" class="btn btn-maroon btn-sm" title="إيقاف مؤقت (120ث)">⏸ إيقاف (120ث)</button>
         <button id="btn-zoom-in" class="btn btn-ghost btn-icon" title="تكبير">+</button>
         <button id="btn-zoom-out" class="btn btn-ghost btn-icon" title="تصغير">−</button>

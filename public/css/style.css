@@ -66,13 +66,19 @@ button, input, select {
   opacity: 0.7;
 }
 
+#home-screen {
+  background:
+    linear-gradient(180deg, rgba(4, 10, 28, 0.72) 0%, rgba(4, 9, 24, 0.56) 45%, rgba(4, 8, 22, 0.88) 100%),
+    url('/assets/ui/hero_bg.jpg') center center / cover no-repeat fixed;
+}
+
 /* --- Home & Lobby --- */
 .home-wrap {
   width: 100%;
-  max-width: 960px;
+  max-width: 1020px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   position: relative;
   z-index: 2;
 }
@@ -88,79 +94,117 @@ button, input, select {
 .brand-chip {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  background: rgba(71, 9, 23, 0.86);
-  border: 1px solid rgba(234, 185, 48, 0.65);
+  gap: 9px;
+  background: linear-gradient(135deg, rgba(71, 9, 23, 0.92), rgba(13, 30, 74, 0.92));
+  border: 1.5px solid rgba(234, 185, 48, 0.72);
   color: var(--gold-bright);
-  padding: 6px 14px;
+  padding: 5px 14px 5px 10px;
   border-radius: 999px;
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   font-weight: 800;
-  letter-spacing: 0.4px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  letter-spacing: 0.6px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 228, 140, 0.3);
+}
+
+.brand-emblem-mini {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(255, 216, 99, 0.85);
+  box-shadow: 0 0 10px rgba(234, 185, 48, 0.45);
 }
 
 .hero-banner {
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(circle at 22% 50%, rgba(168, 22, 46, 0.36), transparent 55%),
-    linear-gradient(135deg, rgba(64, 9, 23, 0.94) 0%, rgba(13, 34, 87, 0.94) 100%);
-  border: 1.5px solid rgba(234, 185, 48, 0.75);
+    radial-gradient(circle at 82% 50%, rgba(234, 185, 48, 0.16), transparent 48%),
+    radial-gradient(circle at 18% 50%, rgba(168, 22, 46, 0.36), transparent 55%),
+    linear-gradient(135deg, rgba(64, 9, 23, 0.86) 0%, rgba(8, 22, 60, 0.90) 60%, rgba(5, 13, 38, 0.94) 100%);
+  border: 2px solid rgba(234, 185, 48, 0.82);
   border-radius: 26px;
-  padding: 26px 28px;
+  padding: 24px 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 20px;
   flex-wrap: wrap;
+  backdrop-filter: blur(12px);
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.68),
-    inset 0 1px 0 rgba(255, 228, 140, 0.25);
+    0 28px 70px rgba(0, 0, 0, 0.72),
+    inset 0 0 0 4px rgba(5, 11, 33, 0.55),
+    inset 0 0 0 5px rgba(234, 185, 48, 0.35),
+    inset 0 1px 0 rgba(255, 228, 140, 0.4);
 }
 
-.hero-crescent-glow {
+.hero-banner::before,
+.hero-banner::after {
+  content: '✦';
   position: absolute;
-  left: -40px;
-  top: -40px;
-  width: 240px;
-  height: 240px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(234, 185, 48, 0.22), transparent 70%);
+  color: rgba(255, 216, 99, 0.85);
+  font-size: 1rem;
   pointer-events: none;
+  text-shadow: 0 0 10px rgba(234, 185, 48, 0.7);
+}
+.hero-banner::before { top: 12px; right: 14px; }
+.hero-banner::after { bottom: 12px; left: 14px; }
+
+.hero-crest-wrap {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hero-crest {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2.5px solid rgba(255, 216, 99, 0.88);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.68),
+    0 0 28px rgba(234, 185, 48, 0.35);
+  animation: crestPulse 4.5s ease-in-out infinite;
+}
+
+@keyframes crestPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.68), 0 0 22px rgba(234, 185, 48, 0.28); }
+  50% { transform: scale(1.035); box-shadow: 0 16px 38px rgba(0, 0, 0, 0.76), 0 0 36px rgba(234, 185, 48, 0.52); }
 }
 
 .hero-copy {
-  flex: 1 1 320px;
+  flex: 1 1 280px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
 }
 
 .hero-badge {
   align-self: flex-start;
-  background: rgba(234, 185, 48, 0.14);
-  border: 1px solid rgba(234, 185, 48, 0.55);
+  background: rgba(234, 185, 48, 0.16);
+  border: 1px solid rgba(234, 185, 48, 0.65);
   color: var(--gold-bright);
-  padding: 4px 13px;
+  padding: 4px 14px;
   border-radius: 999px;
-  font-size: 0.8rem;
-  font-weight: 700;
+  font-size: 0.78rem;
+  font-weight: 800;
 }
 
 .hero-title {
-  font-size: clamp(2.6rem, 5.5vw, 3.8rem);
+  font-size: clamp(2.8rem, 5.8vw, 4.1rem);
   font-weight: 900;
   line-height: 1.02;
-  background: linear-gradient(180deg, #fff2b2 0%, #f5b827 55%, #d67612 100%);
+  background: linear-gradient(180deg, #fff6c8 0%, #f5b827 52%, #c96b0c 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 5px 14px rgba(0, 0, 0, 0.65));
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.75));
 }
 
 .hero-sub {
-  color: #e6ecf8;
-  font-size: 1rem;
+  color: #e9eef9;
+  font-size: 0.98rem;
   line-height: 1.5;
 }
 
@@ -168,17 +212,77 @@ button, input, select {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 .hero-highlights span {
-  background: rgba(5, 11, 33, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(5, 11, 33, 0.66);
+  border: 1px solid rgba(234, 185, 48, 0.34);
   color: #fcebc2;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 999px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+/* Pre-game Graphics Quality Selector Bar */
+.gfx-pregame-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 18px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(8, 20, 52, 0.86), rgba(44, 6, 15, 0.82));
+  border: 1.5px solid rgba(234, 185, 48, 0.48);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 228, 140, 0.16);
+}
+
+.gfx-bar-label {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--gold-bright);
+}
+
+.gfx-bar-label small {
+  font-size: 0.74rem;
   font-weight: 600;
+  color: #d6deef;
+  margin-right: 4px;
+}
+
+.gfx-pills {
+  display: inline-flex;
+  gap: 6px;
+  background: rgba(3, 8, 24, 0.65);
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.gfx-pill {
+  border: none;
+  background: transparent;
+  color: #cfd8ec;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.gfx-pill:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.gfx-pill.active {
+  background: linear-gradient(180deg, #ffd863, #d99512);
+  color: #260c02;
+  box-shadow: 0 4px 14px rgba(234, 185, 48, 0.42);
 }
 
 .hero-fan {
@@ -227,22 +331,25 @@ button, input, select {
 }
 
 .panel {
-  backdrop-filter: blur(14px);
+  position: relative;
+  backdrop-filter: blur(16px);
   border-radius: 22px;
   padding: 20px;
   box-shadow:
-    0 18px 42px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    0 22px 50px rgba(0, 0, 0, 0.62),
+    inset 0 0 0 3px rgba(5, 11, 33, 0.45),
+    inset 0 0 0 4px rgba(234, 185, 48, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .panel-navy {
-  background: linear-gradient(160deg, rgba(13, 34, 87, 0.88), rgba(7, 17, 46, 0.94));
-  border: 1.5px solid rgba(227, 232, 240, 0.32);
+  background: linear-gradient(160deg, rgba(12, 32, 82, 0.86), rgba(6, 15, 42, 0.92));
+  border: 1.5px solid rgba(234, 185, 48, 0.42);
 }
 
 .panel-burgundy {
-  background: linear-gradient(160deg, rgba(71, 9, 23, 0.90), rgba(32, 4, 11, 0.95));
-  border: 1.5px solid rgba(234, 185, 48, 0.52);
+  background: linear-gradient(160deg, rgba(71, 9, 23, 0.88), rgba(28, 3, 10, 0.93));
+  border: 1.5px solid rgba(234, 185, 48, 0.62);
 }
 
 .panel-head {

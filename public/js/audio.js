@@ -163,7 +163,7 @@
         const delay = minInt + Math.random() * (maxInt - minInt);
         const t = setTimeout(() => {
           if (Math.random() < spot.chance && !muted && ambienceEls.length > 0) {
-            playFile(`/audio/${spot.key}.ogg`, spot.volume, 3000).catch(() => {});
+            playRandom(spot.key, spot.volume, 3000);
           }
           scheduleNext();
         }, delay);

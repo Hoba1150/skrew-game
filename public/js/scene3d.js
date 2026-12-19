@@ -275,8 +275,10 @@
         felt *= mix(0.55, 1.0, rimAO) * pileAO;
 
         // Gold inlay tracks (anisotropic brass)
-        float outerRing = exp(-pow((r - 3.92) * 34.0, 2.0));
-        float innerRing = exp(-pow((r - 1.56) * 36.0, 2.0));
+        float dOuterR = (r - 3.92) * 34.0;
+        float dInnerR = (r - 1.56) * 36.0;
+        float outerRing = exp(-dOuterR * dOuterR);
+        float innerRing = exp(-dInnerR * dInnerR);
         vec3 gold = vec3(0.92, 0.72, 0.18);
         felt = mix(felt, gold, (outerRing * 0.55 + innerRing * 0.42) * (0.8 + 0.2 * NdotH));
 
@@ -440,9 +442,12 @@
         // ===== 4: LUXURY WOVEN CARPET (Persian Rug Style) =====
         float weave = hash(floor(vWorldPos.xz * 52.0)) * 0.03;
         float theta = atan(vWorldPos.z, vWorldPos.x);
-        float border1 = exp(-pow((r - 7.35) * 14.0, 2.0));
-        float border2 = exp(-pow((r - 6.85) * 20.0, 2.0));
-        float centerMedallion = exp(-pow((r - 0.0) * 1.8, 2.0));
+        float db1 = (r - 7.35) * 14.0;
+        float db2 = (r - 6.85) * 20.0;
+        float dcm = r * 1.8;
+        float border1 = exp(-db1 * db1);
+        float border2 = exp(-db2 * db2);
+        float centerMedallion = exp(-dcm * dcm);
         float motif = 0.5 + 0.5 * cos(theta * 16.0) * cos(r * 5.0);
         
         vec3 fieldCol = mix(vec3(0.22, 0.025, 0.06), vec3(0.38, 0.045, 0.10), motif * 0.5) + weave;
@@ -471,7 +476,8 @@
         float y = vWorldPos.y;
         float u = vUv.x;
         float isWainscot = 1.0 - smoothstep(0.42, 0.52, y);
-        float chairRail = exp(-pow((y - 0.50) * 14.0, 2.0));
+        float dcr = (y - 0.50) * 14.0;
+        float chairRail = exp(-dcr * dcr);
         
         if (uVenue < 0.5) {
           // AHWA: Aged Brick + Mashrabiya + Lantern Glow + Smoke Patina
@@ -505,7 +511,8 @@
         } else if (uVenue < 1.5) {
           // CAFE: Midnight Navy + Rainy Window + City Bokeh + Neon Signs
           float winMask = step(abs(u - 0.5), 0.32) * step(0.8, y) * step(y, 5.2);
-          float frame = exp(-pow((abs(u - 0.5) - 0.32) * 35.0, 2.0)) * step(0.75, y) * step(y, 5.25);
+          float dfr = (abs(u - 0.5) - 0.32) * 35.0;
+          float frame = exp(-dfr * dfr) * step(0.75, y) * step(y, 5.25);
           
           // Animated rain with velocity variation
           float rainCol = floor(u * 80.0);
@@ -538,7 +545,8 @@
           // ROOM: Cozy Navy-Burgundy + Archway + Warm Lamp + Posters
           float archDist = abs(u - 0.5);
           float archCurve = 4.4 - archDist * archDist * 8.0;
-          float archLine = exp(-pow((y - archCurve) * 8.5, 2.0)) * step(archDist, 0.36);
+          float dal = (y - archCurve) * 8.5;
+          float archLine = exp(-dal * dal) * step(archDist, 0.36);
           
           // Wallpaper pattern (subtle damask)
           float damask = noise3(vec3(u * 8.0, y * 6.0, 0.0)) * 0.03;
@@ -756,7 +764,9 @@
       // Glass/transparent overlay (for peek glass effect)
       if (uHighlight < -1.5) {
         float glassFresnel = pow(1.0 - max(abs(dot(N, V)), 0.0), 2.1);
-        float streak = exp(-pow((vUv.x - 0.28) * 9.0, 2.0)) * 0.28 + exp(-pow((vUv.x - 0.72) * 14.0, 2.0)) * 0.14;
+        float dGlassS1 = (vUv.x - 0.28) * 9.0;
+        float dGlassS2 = (vUv.x - 0.72) * 14.0;
+        float streak = exp(-dGlassS1 * dGlassS1) * 0.28 + exp(-dGlassS2 * dGlassS2) * 0.14;
         vec3 glassCol = mix(uSolidColor.rgb, vec3(0.95, 0.98, 1.0), glassFresnel * 0.75 + streak);
         float glassAlpha = clamp(uSolidColor.a * 0.4 + glassFresnel * 0.55 + streak * 0.3, 0.12, 0.9);
         gl_FragColor = vec4(glassCol, glassAlpha);
@@ -789,9 +799,11 @@
 
       // Sweeping silky varnish sheen reacting dynamically to viewing angle & card flex!
       float viewShift = dot(N, V) * 0.65 + vUv.x * 0.85 + vUv.y * 0.75;
-      float sheen = exp(-pow((fract(viewShift * 0.35 + uTime * 0.03) - 0.5) * 7.5, 2.0)) * (0.045 + weaveA * 0.015);
-      // Special / Ramadan metallic gold foil shimmer
-      float foilBand = exp(-pow((vUv.x * 0.8 + vUv.y * 0.55 - 0.65 - sin(uTime * 1.15 + vWorldPos.x) * 0.38) * 9.0, 2.0));
+      float dSheen = (fract(viewShift * 0.35 + uTime * 0.03) - 0.5) * 7.5;
+      float sheen = exp(-dSheen * dSheen) * (0.045 + weaveA * 0.015);
+      // Special / Ramadan metallic gold foil shimmer (NaN-safe squaring, no pow(negative, 2.0))
+      float dFoil = (vUv.x * 0.8 + vUv.y * 0.55 - 0.65 - sin(uTime * 1.15 + vWorldPos.x) * 0.38) * 9.0;
+      float foilBand = exp(-dFoil * dFoil);
       vec3 foilCol = vec3(1.0, 0.84, 0.38) * foilBand * uFoil * 0.34;
 
       // Soft warm overhead key + cool rim bounce
@@ -842,7 +854,8 @@
         gl_FragColor = vec4(uColor.rgb, uColor.a * (penumbra * penumbra * 0.72 + core * 0.28));
       } else {
         float r = length(vUv - 0.5) * 2.0;
-        float ring = exp(-pow((r - 0.82) * 14.0, 2.0));
+        float dRing = (r - 0.82) * 14.0;
+        float ring = exp(-dRing * dRing);
         gl_FragColor = vec4(uColor.rgb, uColor.a * ring);
       }
     }
@@ -1654,7 +1667,9 @@
         gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
       }
       this.artTextures.set(key, tex);
-      if (key.startsWith('ahwa_') || key.startsWith('cafe_')) {
+      if (key.endsWith('_window')) {
+        this.upgradeTextureFromUrl(tex, `/assets/venues/${key}.jpg`);
+      } else if (key.startsWith('ahwa_') || key.startsWith('cafe_')) {
         this.upgradeTextureFromUrl(tex, `/assets/venues/${key}.png`);
       }
       return tex;
@@ -2750,6 +2765,7 @@
 
     renderWebGL() {
       const gl = this.gl;
+      const qCfg = this.qualityCfg || this.getQualityConfig('high');
       gl.viewport(0, 0, this.canvas.width, this.canvas.height);
       const venueIdx = this.getVenueIndex();
 
@@ -2869,10 +2885,13 @@
         drawWorld(this.trayMesh, 2.0, [1.3, -0.78, -12.5], 0, 0, 0, 1.15, 1, 1.15);
         drawWorld(this.tvBoxMesh, 1.0, [0, 3.25, -14.12]);
         drawSpeakers(-3.95, 3.95, 3.25, -13.95, 0.14, 1.0);
-        for (let w = 0; w < 4; w++) {
-          const wa = (w / 4) * Math.PI * 2 + Math.PI / 4;
-          const sway = Math.sin(this.time * 1.8 + w) * 0.08;
-          drawWorld(this.lanternMesh, 6.0, [Math.cos(wa) * 14.3, 2.6, Math.sin(wa) * 14.3], sway, 0, 0);
+        // Lively swaying brass Ramadan fanous lanterns around the baladi ahwa
+        const lanCount = qCfg.dprCap <= 1.0 ? 4 : 8;
+        for (let w = 0; w < lanCount; w++) {
+          const wa = (w / lanCount) * Math.PI * 2 + Math.PI / 8;
+          const sway = Math.sin(this.time * 1.9 + w * 1.3) * 0.11;
+          const bobY = 2.75 + (w % 2) * 0.45 + Math.sin(this.time * 1.2 + w) * 0.05;
+          drawWorld(this.lanternMesh, 6.0, [Math.cos(wa) * 13.8, bobY, Math.sin(wa) * 13.8], sway, 0, Math.cos(this.time * 1.5 + w) * 0.06);
         }
       } else if (venueIdx < 1.5) {
         drawWorld(this.furnitureBoxMesh, 1.0, [0, -1.50, -12.4], 0, 0, 0, 2.15, 1.12, 0.95);
@@ -2882,6 +2901,12 @@
         drawCafeSet(9.4, -5.8, 'cafe');
         drawWorld(this.tvBoxMesh, 1.0, [0, 3.25, -14.12]);
         drawSpeakers(-3.95, 3.95, 3.25, -13.95, 0.14, 0.92);
+        // Warm Edison pendant lights softly swaying above cafe side tables
+        [-9.2, 9.2].forEach((lx, li) => {
+          const sway = Math.sin(this.time * 1.3 + li * 2.1) * 0.05;
+          drawWorld(this.lampPoleMesh, 2.0, [lx, 4.6, -5.8], sway, 0, 0, 0.45, 0.55, 0.45);
+          drawWorld(this.lanternMesh, 6.0, [lx, 3.05, -5.8], sway, 0, 0, 1.15, 0.65, 1.15);
+        });
       } else {
         drawWorld(this.furnitureBoxMesh, 9.0, [-7.2, -1.55, -8.8], 0, 0.45, 0, 1.75, 0.95, 1.25);
         drawWorld(this.furnitureBoxMesh, 9.0, [-7.7, -0.55, -9.6], 0, 0.45, 0, 1.75, 0.85, 0.38);
@@ -3015,7 +3040,7 @@
         }
       };
 
-      const qCfg = this.qualityCfg || this.getQualityConfig('high');
+      // 1. Draw Solid Deck Stack Block + True Rounded 3D Cards (with bound state cache)
       if (st && st.deckCount > 1) {
         const layers = Math.min(qCfg.deckLayersCap, Math.max(2, Math.ceil(st.deckCount / 4)));
         const deckH = Math.min(0.32, Math.max(0.03, st.deckCount * 0.0065));
@@ -3244,16 +3269,22 @@
 
       if (venueIdx < 0.5) {
         drawWallPicture('ahwa_tv', [0, 3.25, -13.99], 0, 5.0, 2.75, false);
-        drawWallPicture('ahwa_portrait', [-9.92, 2.95, -9.92], Math.PI / 4, 3.55, 3.55, true);
-        drawWallPicture('ahwa_sign', [9.92, 2.95, -9.92], -Math.PI / 4, 3.75, 3.25, true);
+        drawWallPicture('ahwa_portrait', [-9.92, 3.35, -9.92], Math.PI / 4, 3.25, 3.25, true);
+        drawWallPicture('ahwa_sign', [9.92, 3.35, -9.92], -Math.PI / 4, 3.4, 2.95, true);
+        drawWallPicture('ahwa_window', [-12.2, 2.95, -5.8], Math.PI / 2.6, 5.4, 3.2, true);
+        drawWallPicture('ahwa_window', [12.2, 2.95, -5.8], -Math.PI / 2.6, 5.4, 3.2, true);
       } else if (venueIdx < 1.5) {
         drawWallPicture('cafe_tv', [0, 3.25, -13.99], 0, 5.0, 2.75, false);
-        drawWallPicture('cafe_menu', [-9.92, 2.95, -9.92], Math.PI / 4, 3.6, 3.6, true);
-        drawWallPicture('cafe_art', [9.92, 2.95, -9.92], -Math.PI / 4, 3.6, 3.3, true);
+        drawWallPicture('cafe_menu', [-9.92, 3.35, -9.92], Math.PI / 4, 3.3, 3.3, true);
+        drawWallPicture('cafe_art', [9.92, 3.35, -9.92], -Math.PI / 4, 3.3, 3.0, true);
+        drawWallPicture('cafe_window', [-12.2, 2.95, -5.8], Math.PI / 2.6, 5.6, 3.3, true);
+        drawWallPicture('cafe_window', [12.2, 2.95, -5.8], -Math.PI / 2.6, 5.6, 3.3, true);
       } else {
         drawWallPicture('room_tv', [0, 3.25, -13.98], 0, 5.3, 2.95, false);
-        drawWallPicture('room_photos', [-9.92, 2.95, -9.92], Math.PI / 4, 3.75, 3.5, true);
-        drawWallPicture('room_poster', [9.92, 2.95, -9.92], -Math.PI / 4, 3.3, 3.75, true);
+        drawWallPicture('room_photos', [-9.92, 3.35, -9.92], Math.PI / 4, 3.4, 3.15, true);
+        drawWallPicture('room_poster', [9.92, 3.35, -9.92], -Math.PI / 4, 3.1, 3.45, true);
+        drawWallPicture('room_window', [-12.2, 2.95, -5.8], Math.PI / 2.6, 5.4, 3.2, true);
+        drawWallPicture('room_window', [12.2, 2.95, -5.8], -Math.PI / 2.6, 5.4, 3.2, true);
       }
 
       // 5. Draw 3D Burst Particles + Rising Tea Steam & Shisha Smoke Wisps
