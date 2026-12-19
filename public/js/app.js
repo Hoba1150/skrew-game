@@ -13,6 +13,7 @@
   let basraSelecting = false;
   let actionPickState = {
     ownIndex: null,
+    ownIndices: [],
     targetPlayerId: null,
     targetIndex: null,
     peekAllMap: {},
@@ -240,6 +241,16 @@
     }
   }
 
+  function triggerScreenFlash(kind) {
+    const el = $('fx-flash');
+    if (!el) return;
+    el.className = 'fx-flash ' + kind;
+    void el.offsetWidth;
+    el.classList.add('active');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.className = 'fx-flash'; }, 680);
+  }
+
   function resetActionSelectionsIfNeeded(prevPhase, state) {
     if (!state.basraWindow || state.basraWindow.resolved) {
       basraSelecting = false;
@@ -247,6 +258,7 @@
     if (prevPhase !== state.phase || state.phase !== 'ACTION_PENDING') {
       actionPickState = {
         ownIndex: null,
+        ownIndices: [],
         targetPlayerId: null,
         targetIndex: null,
         peekAllMap: {},
@@ -265,6 +277,13 @@
         }
       } else if (fx.type === 'PENALTY') {
         SFX.danger();
+        triggerScreenFlash('danger');
+      } else if (fx.type === 'BASRA_HIT') {
+        triggerScreenFlash('gold');
+      } else if (fx.type === 'CALL_SKREW') {
+        triggerScreenFlash(fx.forced ? 'gold' : 'danger');
+      } else if (fx.type === 'CANNON') {
+        triggerScreenFlash('danger');
       } else if (fx.type === 'SERVE_DRINK') {
         SFX.serveDrink();
       } else if (fx.type === 'SIP_DRINK') {
@@ -277,9 +296,11 @@
         SFX.cigPuff();
       } else if (fx.type === 'MESAHARATY_START') {
         SFX.mesaharaty();
-        showToast('🥁 المسحراتي نزل! 10 ثواني للبحث عن (الحرامي)');
+        triggerScreenFlash('gold');
+        showToast(fx.instant ? '🥁 المسحراتي! سكرو إجباري على الكل بدون تدبيل!' : '🥁 المسحراتي نزل! مهلة للبحث عن (الحرامي)');
       } else if (fx.type === 'MESAHARATY_CANCELLED') {
         SFX.basra();
+        triggerScreenFlash('emerald');
         showToast(state.lastEvent || '🕵️ الحرامي أوقف السكرو الإجباري!');
       }
     }
@@ -321,16 +342,33 @@
   });
 
   // --- Home & Lobby Handlers ---
-  $('btn-start-offline').addEventListener('click', () => {
-    SFX.flip();
-    client.startOffline({
+  function readOfflineSettings() {
+    return {
       playerName: $('off-name').value.trim() || 'أنت',
       botCount: Number($('off-bots').value),
       botDifficulty: $('off-diff').value,
       venue: selectedOfflineVenue,
       includeRamadan: $('off-ramadan').checked,
-      enableDrinks: $('off-drinks').checked
-    });
+      enableDrinks: $('off-drinks').checked,
+      totalRounds: Number($('off-rounds')?.value) || 5,
+      lastRoundMode: $('off-last-round')?.value || 'blind_double',
+      mesaharatyMode: $('off-mesaharaty-mode')?.value || 'free',
+      mesaharatyPlacement: $('off-mesaharaty-place')?.value || 'late60',
+      thiefMode: $('off-thief-mode')?.value || 'disabled',
+      allowThiefCancelMesaharaty: !!$('off-thief-cancel')?.checked,
+      thiefCancelWindowMs: Number($('off-thief-window')?.value ?? 10000),
+      cannonDuration: $('off-cannon-dur')?.value || 'permanent',
+      tieRule: $('off-tie-rule')?.value || 'friendly',
+      basraMode: $('off-basra-mode')?.value || 'active_turn',
+      turnDurationMs: Number($('off-turn-ms')?.value) || 30000,
+      enableKoozDouble: $('off-kooz-double') ? $('off-kooz-double').checked : true,
+      protectSkrewCaller: $('off-protect-skrew') ? $('off-protect-skrew').checked : true
+    };
+  }
+
+  $('btn-start-offline').addEventListener('click', () => {
+    SFX.flip();
+    client.startOffline(readOfflineSettings());
   });
 
   $('btn-create-room').addEventListener('click', () => {
@@ -413,13 +451,22 @@
       botCount: Number($('on-bots').value),
       venue: $('on-venue').value,
       includeRamadan: $('on-ramadan').checked,
-      enableDrinks: $('on-drinks').checked
+      enableDrinks: $('on-drinks').checked,
+      totalRounds: Number($('on-rounds')?.value) || 5,
+      lastRoundMode: $('on-last-round')?.value || 'blind_double',
+      mesaharatyMode: $('on-mesaharaty-mode')?.value || 'free',
+      thiefMode: $('on-thief-mode')?.value || 'disabled',
+      tieRule: $('on-tie-rule')?.value || 'friendly',
+      basraMode: $('on-basra-mode')?.value || 'active_turn',
+      allowThiefCancelMesaharaty: !!$('on-thief-cancel')?.checked,
+      enableKoozDouble: $('on-kooz-double') ? $('on-kooz-double').checked : true,
+      protectSkrewCaller: $('on-protect-skrew') ? $('on-protect-skrew').checked : true
     });
   }
-  $('on-bots').addEventListener('change', syncHostSettings);
-  $('on-venue').addEventListener('change', syncHostSettings);
-  $('on-ramadan').addEventListener('change', syncHostSettings);
-  $('on-drinks').addEventListener('change', syncHostSettings);
+  ['on-bots', 'on-venue', 'on-ramadan', 'on-drinks', 'on-rounds', 'on-last-round', 'on-mesaharaty-mode', 'on-thief-mode', 'on-tie-rule', 'on-basra-mode', 'on-thief-cancel', 'on-kooz-double', 'on-protect-skrew'].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener('change', syncHostSettings);
+  });
 
   $('btn-start-online').addEventListener('click', () => {
     client.startOnlineGame();
@@ -578,7 +625,10 @@
   });
 
   $('btn-basra').addEventListener('click', () => {
-    if (!currentState || !currentState.basraWindow || currentState.basraWindow.resolved || !isMyTurnInPhase('TURN_START')) return;
+    const anytime = currentState?.settings?.basraMode === 'anytime';
+    const canTryBasra = currentState && currentState.basraWindow && !currentState.basraWindow.resolved
+      && (anytime ? currentState.basraWindow.discardedBy !== youId : isMyTurnInPhase('TURN_START'));
+    if (!canTryBasra) return;
     basraSelecting = !basraSelecting;
     syncSceneAndHud();
   });
@@ -709,12 +759,14 @@
 
   function isSelfCardSelectable(pa) {
     if (!pa || pa.step !== 'SELECT') return false;
+    if (pa.type === 'PEEK_ALL' && pa.mode === 'OWN_2') return true;
     return ['PEEK_OWN', 'BLIND_SWAP', 'GIVE_CARD', 'PEEK_AND_SWAP', 'FREE_BASRA'].includes(pa.type);
   }
 
   function isOpponentCardSelectable(pa) {
     if (!pa || pa.step !== 'SELECT') return false;
-    return ['PEEK_OTHER', 'BLIND_SWAP', 'PEEK_AND_SWAP', 'THIEF_STEAL', 'PEEK_ALL'].includes(pa.type);
+    if (pa.type === 'PEEK_ALL') return pa.mode === 'ALL_OPP';
+    return ['PEEK_OTHER', 'BLIND_SWAP', 'PEEK_AND_SWAP', 'THIEF_STEAL'].includes(pa.type);
   }
 
   function syncSceneAndHud() {
@@ -727,8 +779,10 @@
     const rBadge = $('top-round-badge');
     const badgeParts = [];
     if (st.roundMultiplier > 1) badgeParts.push(`×${st.roundMultiplier}`);
-    if (st.round === 4) badgeParts.push('بدون إيقاف');
-    if (st.round === 5) badgeParts.push('بدون كشف');
+    if (st.isTieBreaker) badgeParts.push('جولة فاصلة');
+    if (st.round === 4 && totalRounds === 5) badgeParts.push('بدون إيقاف');
+    if (st.round === totalRounds && st.settings?.lastRoundMode === 'blind_double' && !st.isTieBreaker) badgeParts.push('عمياني دبل');
+    if (st.settings?.mesaharatyMode === 'hard') badgeParts.push('مسحراتي إجباري');
     if (badgeParts.length > 0) {
       rBadge.textContent = badgeParts.join(' • ');
       rBadge.classList.remove('hidden');
@@ -811,10 +865,14 @@
     $('deck-badge').classList.toggle('hidden', st.deckCount <= 0 || hasLiftedCards);
 
     const pa = st.pendingAction && st.pendingAction.playerId === you.id ? st.pendingAction : null;
-    // Basra is ONLY available to the active player whose turn it is in TURN_START
-    const basraOpen = !!(st.basraWindow && !st.basraWindow.resolved && isMyTurnInPhase('TURN_START'));
+    const isAnytimeBasra = st.settings?.basraMode === 'anytime';
+    const basraOpen = !!(st.basraWindow && !st.basraWindow.resolved && (isAnytimeBasra
+      ? (st.basraWindow.discardedBy !== you.id && !['INITIAL_PEEK', 'MULTIPLIER_VOTE', 'MESAHARATY_CHALLENGE', 'ROUND_END', 'MATCH_END'].includes(st.phase))
+      : isMyTurnInPhase('TURN_START')));
     const thiefConfirming = !!(pa && pa.type === 'THIEF_STEAL' && pa.step === 'CONFIRM');
     const peekSwapConfirming = !!(pa && pa.type === 'PEEK_AND_SWAP' && pa.step === 'CONFIRM');
+    const isProtectedCaller = (pid) => !!(st.settings?.protectSkrewCaller && !st.forcedSkrew && st.skrewCallerId === pid);
+    const mustActivateDrawnMesaharaty = st.settings?.mesaharatyMode === 'hard' && st.drawnFrom === 'deck' && st.drawnCard?.key === 'ramadan_mesaharaty';
 
     scene.syncState(st, you.id, {
       deckClickable: isMyTurnInPhase('TURN_START'),
@@ -832,19 +890,21 @@
             return { highlight: 1, selectable: true, hitAction: { kind: 'PICK_INITIAL', cardIndex: cIdx } };
           }
           if (isMyTurnInPhase('DRAWN_DECISION')) {
+            if (mustActivateDrawnMesaharaty) return null;
             return { highlight: 1, selectable: true, hitAction: { kind: 'SWAP_HAND', cardIndex: cIdx } };
           }
           if (thiefConfirming) {
             return { highlight: 1, selectable: true, hitAction: { kind: 'THIEF_SWAP_OWN', cardIndex: cIdx } };
           }
           if (isSelfCardSelectable(pa)) {
-            const picked = actionPickState.ownIndex === cIdx;
+            const picked = actionPickState.ownIndex === cIdx || (pa.type === 'PEEK_ALL' && actionPickState.ownIndices.includes(cIdx));
             return { highlight: picked ? 2 : 1, selectable: true, hitAction: { kind: 'ACTION_SELF', cardIndex: cIdx } };
           }
           return null;
         }
 
         if (isOpponentCardSelectable(pa)) {
+          if (isProtectedCaller(p.id) && pa.type !== 'PEEK_OTHER' && pa.type !== 'PEEK_ALL') return null;
           const picked = (pa.type === 'PEEK_ALL' && actionPickState.peekAllMap[p.id] === cIdx)
             || (actionPickState.targetPlayerId === p.id && actionPickState.targetIndex === cIdx);
           return { highlight: picked ? 2 : 1, selectable: true, hitAction: { kind: 'ACTION_OPP', playerId: p.id, cardIndex: cIdx } };
@@ -859,7 +919,7 @@
     st.players.forEach((p) => {
       const isSelf = p.id === you.id;
       const isActive = st.activePlayerId === p.id && !['INITIAL_PEEK', 'MULTIPLIER_VOTE', 'ROUND_END', 'MATCH_END'].includes(st.phase);
-      const canTargetPlayer = !isSelf && pa && pa.step === 'SELECT' && (pa.type === 'REVEAL_PLAYER' || (pa.type === 'GIVE_CARD' && actionPickState.ownIndex !== null));
+      const canTargetPlayer = !isSelf && !isProtectedCaller(p.id) && pa && pa.step === 'SELECT' && (pa.type === 'REVEAL_PLAYER' || (pa.type === 'GIVE_CARD' && actionPickState.ownIndex !== null));
 
       const badge = document.createElement('div');
       badge.className = 'seat-badge'
@@ -868,7 +928,7 @@
 
       const initial = escapeHtml((p.name || 'ل').trim()[0]);
       const thinkingHtml = isActive && p.isBot ? '<span class="thinking-dots"><span></span><span></span><span></span></span>' : '';
-      const skrewTag = st.skrewCallerId === p.id ? '<span class="skrew-chip">سكرو</span>' : '';
+      const skrewTag = st.skrewCallerId === p.id ? `<span class="skrew-chip">${isProtectedCaller(p.id) ? '🛡️ سكرو' : 'سكرو'}</span>` : '';
       // Never expose other players' point counts; only show viewer's own cumulative score
       const scoreHtml = isSelf && typeof p.totalScore === 'number'
         ? `<span class="seat-score">${p.totalScore}</span>`
@@ -901,13 +961,13 @@
     const showSwapDrop = isMyTurnInPhase('DRAWN_SWAP_REVEAL');
     $('btn-confirm-swap-drop').classList.toggle('hidden', !showSwapDrop);
 
-    const showDiscardBtn = isMyTurnInPhase('DRAWN_DECISION');
+    const showDiscardBtn = isMyTurnInPhase('DRAWN_DECISION') && st.drawnFrom !== 'discard';
     $('btn-discard-drawn').classList.toggle('hidden', !showDiscardBtn);
     if (showDiscardBtn) {
-      $('btn-discard-drawn').textContent = st.drawnFrom === 'discard' ? '⬇️ أنزل ع الأرض' : '🗑️ ارمي ع الأرض';
+      $('btn-discard-drawn').textContent = mustActivateDrawnMesaharaty ? '🥁 فعّل المسحراتي فوراً!' : '🗑️ ارمي ع الأرض';
     }
 
-    const canSkrew = isMyTurnInPhase('TURN_START') && st.skrewCallerId === null && st.turnCount >= st.players.length;
+    const canSkrew = isMyTurnInPhase('TURN_START') && st.settings?.mesaharatyMode !== 'hard' && st.skrewCallerId === null && st.turnCount >= st.players.length;
     const skrewBtn = $('btn-call-skrew');
     skrewBtn.classList.toggle('hidden', !canSkrew);
     if (canSkrew && !skrewBtn.dataset.pulseAdded) {
@@ -1021,6 +1081,19 @@
     if (!pa) return;
     SFX.flip();
 
+    if (pa.type === 'PEEK_ALL' && pa.mode === 'OWN_2') {
+      if (!actionPickState.ownIndices.includes(idx)) {
+        actionPickState.ownIndices.push(idx);
+      }
+      const youP = currentState.players.find((p) => p.id === youId);
+      const need = Math.min(2, youP ? youP.cards.length : 2);
+      if (actionPickState.ownIndices.length >= need) {
+        client.sendAction({ type: 'ACTION_SELECT', ownIndices: actionPickState.ownIndices.slice(0, need) });
+      } else {
+        syncSceneAndHud();
+      }
+      return;
+    }
     if (pa.type === 'PEEK_OWN') {
       client.sendAction({ type: 'ACTION_SELECT', cardIndex: idx });
       return;
@@ -1151,6 +1224,27 @@
       return;
     }
 
+    if (pa && pa.type === 'PEEK_ALL' && pa.step === 'MODE') {
+      openModal(`
+        <h3>🎡 كعب داير — اختر الطريقة</h3>
+        <div class="choice-grid">
+          <button id="m-kaab-own" class="btn btn-gold">👁️ بص في كارتين من ورقك</button>
+          <button id="m-kaab-all" class="btn btn-maroon">🕵️ بص في كارت من كل لاعب</button>
+        </div>
+      `);
+      $('m-kaab-own').onclick = () => {
+        SFX.flip();
+        closeModal();
+        client.sendAction({ type: 'ACTION_SELECT', mode: 'OWN_2' });
+      };
+      $('m-kaab-all').onclick = () => {
+        SFX.flip();
+        closeModal();
+        client.sendAction({ type: 'ACTION_SELECT', mode: 'ALL_OPP' });
+      };
+      return;
+    }
+
     if (pa && pa.type === 'WILD_ACTION') {
       const WILD_LABELS = {
         PEEK_OWN: '👁️ بص في ورقتك',
@@ -1243,10 +1337,15 @@
       const winner = isMatchEnd ? ordered[0] : (ordered.find((p) => p.isRoundWinner) || ordered[0]);
       const multNote = st.roundMultiplier > 1 ? ` (مضاعفة ×${st.roundMultiplier})` : '';
       const roundWinner = ordered.find((p) => p.lastRoundApplied === 0) || ordered[0];
+      const canKoozDouble = !isMatchEnd && st.settings?.enableKoozDouble && !st.koozDoubleRequested && st.lastPlacePlayerId === you.id && !st.isTieBreaker;
+      const koozBanner = st.koozDoubleRequested
+        ? `<div class="round-winner-banner" style="background:rgba(229,57,53,0.22); border-color:#ff7b7b;">🔥 الكوز طلب الجولة القادمة دبل ×2!</div>`
+        : (canKoozDouble ? `<button id="m-kooz-double" class="btn btn-maroon btn-full" style="margin-bottom:8px;">🔥 دبل الكوز (اجعل الجولة القادمة ×2)</button>` : '');
       openModal(`
-        <h3>${isMatchEnd ? `🏆 الفائز بعد 5 جولات: ${escapeHtml(winner.name)}` : `📊 نهاية الجولة ${st.round} / ${st.totalRounds || 5}${multNote}`}</h3>
-        ${!isMatchEnd ? `<div class="round-winner-banner">🏆 كسب الجولة: <strong>${escapeHtml(roundWinner.name)}</strong> (أقل مجموع = 0 نقطة)</div>` : ''}
-        <div style="text-align:center; font-size:0.86rem; color:#fcebc2;">أقل مجموع أوراق في الجولة يتحسب له 0 نقطة</div>
+        <h3>${isMatchEnd ? `🏆 الفائز: ${escapeHtml(winner.name)}` : `📊 نهاية الجولة ${st.round} / ${st.totalRounds || 5}${multNote}`}</h3>
+        ${!isMatchEnd ? `<div class="round-winner-banner">🏆 كسب الجولة: <strong>${escapeHtml(roundWinner.name)}</strong> (أقل مجموع = 0 نقطة)${st.forcedSkrew ? ' — 🥁 مسحراتي على الكل بدون تدبيل!' : ''}</div>` : ''}
+        ${koozBanner}
+        <div style="text-align:center; font-size:0.86rem; color:#fcebc2;">أقل مجموع أوراق في الجولة يتحسب له 0 نقطة${st.forcedSkrew ? ' • المسحراتي يُحسب عادي بدون ×2' : ''}</div>
         <table class="score-table">
           <thead>
             <tr><th>اللاعب</th><th>الأوراق</th><th>الورق</th><th>المحتسب</th><th>الإجمالي</th></tr>
@@ -1255,9 +1354,17 @@
         </table>
         ${isMatchEnd
           ? `<button id="m-new-match" class="btn btn-gold btn-full">العودة للقائمة</button>`
-          : `<button id="m-next-round" class="btn btn-gold btn-full">الجولة التالية ▶</button>`
+          : `<button id="m-next-round" class="btn btn-gold btn-full">${st.isTieBreaker ? 'ابدأ الجولة الفاصلة ⚔️' : 'الجولة التالية ▶'}</button>`
         }
       `);
+
+      const koozBtn = $('m-kooz-double');
+      if (koozBtn) {
+        koozBtn.onclick = () => {
+          SFX.skrew();
+          client.sendAction({ type: 'REQUEST_KOOZ_DOUBLE' });
+        };
+      }
 
       if (isMatchEnd) {
         $('m-new-match').onclick = () => {
@@ -1372,12 +1479,16 @@
     `).join('');
 
     openModal(`
-      <h3>📖 قوانين سكرو (نظام الـ 5 جولات)</h3>
-      <div style="font-size:0.86rem; line-height:1.68; color:#eee;">
-        • <strong>5 جولات كاملة:</strong> الجولات 1–3 عادية، <strong>الجولة 4 بدون إيقاف مؤقت تماماً</strong>، و<strong>الجولة 5 بدون كشف الكروت</strong> أول الجولة.<br/>
-        • <strong>البصرة في دورك فقط:</strong> متاحة فقط للاعب اللي عليه الدور في بداية الدور.<br/>
-        • <strong>المسحراتي ضد الحرامي:</strong> عند نزول المسحراتي تبدأ مهلة <strong>10 ثواني</strong> يرى فيها الجميع أوراقهم؛ إنزال (الحرامي) يُخصم من صاحبه ويلغي السكرو الإجباري!<br/>
-        • <strong>نقاط سرية أثناء اللعب:</strong> لا يمكن معرفة نقاط اللاعبين الآخرين خلال اللعب، وتُعرض نقاط الجميع في نهاية الجولة وصفحة النتيجة (أقل مجموع = <strong>0 نقطة</strong>)!
+      <h3>📖 قوانين سكرو الكاملة (النسخة الرمضانية — 64 كارت)</h3>
+      <div style="font-size:0.84rem; line-height:1.68; color:#eee;">
+        • <strong>5 جولات (أو 3):</strong> الجولة الأخيرة <strong>دبل ×2</strong> (أو عمياني دبل بدون رؤية أول كارتين). لو تعادل المتصدرون تُلعب <strong>جولة فاصلة</strong>.<br/>
+        • <strong>المسحراتي (سكرو إجباري):</strong> عند لعبه ينهي الجولة <strong>فوراً على الكل بدون دور أخير وبدون تدبيل عقوبة</strong> على اللي سحب الكارت أو غيره (إلا معامل الجولة ×2 في جولة الدبل).<br/>
+        • <strong>الحرامي:</strong> معطّل (قيمة 10) في وضع رمضان الافتراضي، ويمكن تفعيله أو تفعيل ميزة <strong>إبطال المسحراتي بالحرامي</strong> من إعدادات القوانين.<br/>
+        • <strong>كعب داير:</strong> تختار بين النظر لكارتين من ورقك أو كارت من كل خصم.<br/>
+        • <strong>على كيفك:</strong> ينفّذ أي أكشن نزل في الأرض (ولو مفيش، يعمل بص في ورقتك أو ورقة غيرك).<br/>
+        • <strong>السحب من الأرض:</strong> إجباري تبدّله بأحد كروتك (لا يُرمى مباشرة).<br/>
+        • <strong>السكرو الاختياري:</strong> يمنح الباقين دوراً أخيراً ويكون ورق المُعلن محمياً. لو خسره المُعلن تُدبّل نقاطه ×2.<br/>
+        • <strong>دبل الكوز:</strong> صاحب المركز الأخير يقدر يخلي الجولة التالية دبل ×2 قبل التوزيع!
       </div>
       <div class="rules-grid">${cardsHtml}</div>
       <button id="m-close-rules" class="btn btn-gold btn-full">إغلاق</button>

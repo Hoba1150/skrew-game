@@ -95,13 +95,13 @@ function testMandatorySwapRevealAndFoulPenalties() {
   assert.equal(state.players[0].cards.length, p1LenBefore);
   assert.equal(state.currentPlayerIndex, 1);
 
-  // Drawing from discard and clicking the other pile (deck) returns it to discard with NO penalty
+  // Drawing from discard enforces mandatory swap (cannot throw directly back onto discard per Rules Section 4.c)
   state.currentPlayerIndex = 0;
   state.phase = 'TURN_START';
   assert.equal(Engine.applyAction(state, 'p1', { type: 'DRAW_DISCARD' }).ok, true);
-  const dropOtherDiscRes = Engine.applyAction(state, 'p1', { type: 'DRAW_DECK' });
-  assert.equal(dropOtherDiscRes.ok, true);
-  assert.notEqual(dropOtherDiscRes.penalty, true, 'Clicking other pile after drawing discard must not penalize');
+  assert.equal(Engine.applyAction(state, 'p1', { type: 'DISCARD_DRAWN' }).ok, false, 'Discard draw must be swapped into hand');
+  assert.equal(Engine.applyAction(state, 'p1', { type: 'SWAP_HAND_CARD', cardIndex: 0 }).ok, true);
+  assert.equal(Engine.applyAction(state, 'p1', { type: 'CONFIRM_SWAP_DROP' }).ok, true);
   assert.equal(state.players[0].cards.length, p1LenBefore);
   state.currentPlayerIndex = 0;
   state.phase = 'TURN_START';
@@ -327,31 +327,13 @@ function testRamadanCardsAndSkrewDoubling() {
   state.phase = 'DRAWN_DECISION';
   Engine.applyAction(state, 'p1', { type: 'DISCARD_DRAWN' });
 
-  // First enters 10s Mesaharaty Challenge where everyone sees all own cards
-  assert.equal(state.phase, 'MESAHARATY_CHALLENGE');
-  const view1 = Engine.sanitizeForPlayer(state, 'p1');
-  const view2 = Engine.sanitizeForPlayer(state, 'p2');
-  assert.ok(view1.players[0].cards.every((c) => c.hidden === false), 'P1 sees own cards during challenge');
-  assert.ok(view1.players[1].cards.every((c) => c.hidden === true), 'P1 never sees P2 cards');
-  assert.ok(view2.players[1].cards.every((c) => c.hidden === false), 'P2 sees own cards during challenge');
-
-  // After 10s timeout with no El Haramy played, Forced Skrew triggers!
-  Engine.resolveMesaharatyTimeout(state);
-  assert.equal(state.skrewCallerIndex, 0);
+  // By default (allowThiefCancelMesaharaty: false), Mesaharaty ends the round IMMEDIATELY for EVERYONE
+  // with NO last turn and NO doubling penalty on the drawer (21 stays 21, lowest gets 0)!
+  assert.equal(state.phase, 'ROUND_END', 'Mesaharaty must end round immediately without last turn');
   assert.equal(state.forcedSkrew, true);
-  assert.equal(state.currentPlayerIndex, 1);
-
-  // Scores remain hidden during active gameplay, and become visible at ROUND_END / MATCH_END
-  const midView1 = Engine.sanitizeForPlayer(state, 'p1');
-  assert.equal(midView1.players[1].totalScore, null, 'Opponent points must stay hidden during play');
-
-  state.deck.push({ ...n1 });
-  Engine.applyAction(state, 'p2', { type: 'DRAW_DECK' });
-  Engine.applyAction(state, 'p2', { type: 'DISCARD_DRAWN' });
-
-  assert.equal(state.phase, 'ROUND_END');
+  assert.equal(state.skrewCallerIndex, null);
   assert.equal(state.players[0].lastRoundRaw, 21);
-  assert.equal(state.players[0].lastRoundApplied, 42, 'Losing Skrew must double score');
+  assert.equal(state.players[0].lastRoundApplied, 21, 'Forced Skrew MUST NOT double drawer score');
   assert.equal(state.players[1].lastRoundApplied, 0, 'Lowest player gets 0');
 
   // At round end & score screen, all players' scores become visible
@@ -359,6 +341,27 @@ function testRamadanCardsAndSkrewDoubling() {
   assert.equal(endView1.players[0].lastRoundRaw, 21);
   assert.equal(endView1.players[1].lastRoundRaw, 2, 'Opponent round points become visible at ROUND_END');
   assert.equal(endView1.players[1].totalScore, 0, 'Opponent total points become visible at ROUND_END');
+
+  // Also verify optional Skrew failure DOES still double caller score!
+  const optState = Engine.createGame({
+    players: [
+      { id: 'a', name: 'A', isBot: false },
+      { id: 'b', name: 'B', isBot: false }
+    ],
+    initialStarterIndex: 0,
+    multiplierRound: 5
+  });
+  Engine.forceStartAfterPeek(optState);
+  optState.turnCount = 4;
+  optState.players[0].cards = [{ ...p20 }, { ...n1 }]; // raw 21
+  optState.players[1].cards = [{ ...n1 }, { ...n1 }]; // raw 2
+  assert.equal(Engine.applyAction(optState, 'a', { type: 'CALL_SKREW' }).ok, true);
+  optState.deck.push({ ...n1 });
+  Engine.applyAction(optState, 'b', { type: 'DRAW_DECK' });
+  Engine.applyAction(optState, 'b', { type: 'DISCARD_DRAWN' });
+  assert.equal(optState.phase, 'ROUND_END');
+  assert.equal(optState.players[0].lastRoundApplied, 42, 'Failed optional Skrew must double caller score');
+  assert.equal(optState.players[1].lastRoundApplied, 0);
 }
 
 function testSmartBotAiSkrewPatience() {
@@ -462,6 +465,8 @@ function testMesaharatyThiefCounterAndDrinkMenu() {
       { id: 'p2', name: 'P2', isBot: false }
     ],
     venue: 'ahwa',
+    allowThiefCancelMesaharaty: true,
+    thiefCancelWindowMs: 10000,
     initialStarterIndex: 0,
     multiplierRound: 5
   });
@@ -709,6 +714,201 @@ async function testWebSocketServer() {
   });
 }
 
+function testCompleteRulesFromSpec() {
+  const deckAll = Cards.buildDeck({ includeRamadan: true });
+  const n1 = deckAll.find((c) => c.key === 'n1');
+  const n6 = deckAll.find((c) => c.key === 'n6');
+  const p20 = deckAll.find((c) => c.key === 'plus_20');
+  const thief = deckAll.find((c) => c.key === 'el_haramy');
+  const mesaharaty = deckAll.find((c) => c.key === 'ramadan_mesaharaty');
+  const kaab = deckAll.find((c) => c.key === 'kaab_dayer');
+  const alaKefak = deckAll.find((c) => c.key === 'ala_kefak');
+  const blindSwap = deckAll.find((c) => c.key === 'khod_w_hat');
+
+  // 1. Hard Mesaharaty mode: optional Skrew forbidden + swapping drawn Mesaharaty forbidden
+  const hard = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+    mesaharatyMode: 'hard',
+    initialStarterIndex: 0,
+    multiplierRound: 9
+  });
+  Engine.forceStartAfterPeek(hard);
+  hard.turnCount = 5;
+  assert.equal(Engine.applyAction(hard, 'p1', { type: 'CALL_SKREW' }).ok, false, 'Hard mode forbids optional Skrew');
+  hard.drawnCard = { ...mesaharaty };
+  hard.drawnFrom = 'deck';
+  hard.phase = 'DRAWN_DECISION';
+  assert.equal(Engine.applyAction(hard, 'p1', { type: 'SWAP_HAND_CARD', cardIndex: 0 }).ok, false, 'Hard mode forbids swapping Mesaharaty');
+  assert.equal(Engine.applyAction(hard, 'p1', { type: 'DISCARD_DRAWN' }).ok, true);
+  assert.equal(hard.phase, 'ROUND_END');
+
+  // 2. Mesaharaty in double round (x2): drawer gets raw*2 (round mult), NOT raw*4!
+  const dbl = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+    totalRounds: 3,
+    lastRoundMode: 'double',
+    initialStarterIndex: 0,
+    multiplierRound: 9
+  });
+  dbl.round = 2;
+  Engine.startNextRound(dbl);
+  Engine.forceStartAfterPeek(dbl);
+  assert.equal(dbl.roundMultiplier, 2);
+  dbl.currentPlayerIndex = 0;
+  dbl.players[0].cards = [{ ...n6 }, { ...n6 }]; // 12
+  dbl.players[1].cards = [{ ...n1 }, { ...n1 }]; // 2
+  dbl.drawnCard = { ...mesaharaty };
+  dbl.drawnFrom = 'deck';
+  dbl.phase = 'DRAWN_DECISION';
+  assert.equal(Engine.applyAction(dbl, 'p1', { type: 'DISCARD_DRAWN' }).ok, true);
+  assert.equal(dbl.phase, 'MATCH_END');
+  assert.equal(dbl.players[0].lastRoundApplied, 24, 'Double round Mesaharaty applies round x2 only (12*2=24, no penalty double)');
+  assert.equal(dbl.players[1].lastRoundApplied, 0);
+
+  // 3. Auto instant Thief cancel Mesaharaty (windowMs = 0)
+  const auto = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+    allowThiefCancelMesaharaty: true,
+    thiefCancelWindowMs: 0,
+    initialStarterIndex: 0,
+    multiplierRound: 9
+  });
+  Engine.forceStartAfterPeek(auto);
+  auto.players[1].cards = [{ ...n1 }, { ...thief }];
+  auto.drawnCard = { ...mesaharaty };
+  auto.drawnFrom = 'deck';
+  auto.phase = 'DRAWN_DECISION';
+  Engine.applyAction(auto, 'p1', { type: 'DISCARD_DRAWN' });
+  assert.equal(auto.phase, 'TURN_START', 'Auto thief cancel keeps round alive');
+  assert.equal(auto.players[1].cards.length, 1, 'Thief removed from holder hand');
+
+  // 4. Ala Kefak fallback when discard has no action cards yet -> PEEK_OWN / PEEK_OTHER
+  const ak = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+    initialStarterIndex: 0,
+    multiplierRound: 9
+  });
+  Engine.forceStartAfterPeek(ak);
+  ak.discardPile = [{ ...n1 }];
+  ak.drawnCard = { ...alaKefak };
+  ak.drawnFrom = 'deck';
+  ak.phase = 'DRAWN_DECISION';
+  Engine.applyAction(ak, 'p1', { type: 'DISCARD_DRAWN' });
+  assert.deepEqual(ak.pendingAction.availableAbilities, ['PEEK_OWN', 'PEEK_OTHER']);
+
+  // 5. Kaab Dayer mode OWN_2 peeks 2 own cards
+  const kb = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+    initialStarterIndex: 0,
+    multiplierRound: 9
+  });
+  Engine.forceStartAfterPeek(kb);
+  kb.drawnCard = { ...kaab };
+  kb.drawnFrom = 'deck';
+  kb.phase = 'DRAWN_DECISION';
+  Engine.applyAction(kb, 'p1', { type: 'DISCARD_DRAWN' });
+  assert.equal(kb.pendingAction.step, 'MODE');
+  assert.equal(Engine.applyAction(kb, 'p1', { type: 'ACTION_SELECT', mode: 'OWN_2' }).ok, true);
+  assert.equal(Engine.applyAction(kb, 'p1', { type: 'ACTION_SELECT', ownIndices: [0, 2] }).ok, true);
+  assert.equal(kb.tablePeek.items.length, 2);
+
+  // 6. Thief disabled by default (acts as plain 10 card)
+  const th = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+    thiefMode: 'disabled',
+    initialStarterIndex: 0,
+    multiplierRound: 9
+  });
+  Engine.forceStartAfterPeek(th);
+  th.drawnCard = { ...thief };
+  th.drawnFrom = 'deck';
+  th.phase = 'DRAWN_DECISION';
+  Engine.applyAction(th, 'p1', { type: 'DISCARD_DRAWN' });
+  assert.equal(th.phase, 'TURN_START', 'Disabled thief must act as plain 10-point card');
+
+  // 7. Skrew caller protection during final turn + Friendly tie rule
+  const pr = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }, { id: 'p3', name: 'P3' }],
+    protectSkrewCaller: true,
+    tieRule: 'friendly',
+    initialStarterIndex: 0,
+    multiplierRound: 9
+  });
+  Engine.forceStartAfterPeek(pr);
+  pr.turnCount = 6;
+  pr.players[0].cards = [{ ...n1 }];
+  pr.players[1].cards = [{ ...n1 }];
+  pr.players[2].cards = [{ ...p20 }];
+  Engine.applyAction(pr, 'p1', { type: 'CALL_SKREW' });
+  pr.drawnCard = { ...blindSwap };
+  pr.drawnFrom = 'deck';
+  pr.phase = 'DRAWN_DECISION';
+  Engine.applyAction(pr, 'p2', { type: 'DISCARD_DRAWN' });
+  assert.equal(
+    Engine.applyAction(pr, 'p2', { type: 'ACTION_SELECT', ownIndex: 0, targetPlayerId: 'p1', targetIndex: 0 }).ok,
+    false,
+    'Protected Skrew caller cannot be targeted with swap'
+  );
+  Engine.applyAction(pr, 'p2', { type: 'ACTION_SELECT', ownIndex: 0, targetPlayerId: 'p3', targetIndex: 0 });
+  pr.deck.push({ ...n1 });
+  Engine.applyAction(pr, 'p3', { type: 'DRAW_DECK' });
+  Engine.applyAction(pr, 'p3', { type: 'DISCARD_DRAWN' });
+  assert.equal(pr.phase, 'ROUND_END');
+  // Friendly tie rule gives BOTH tied players 0 points
+  const fr = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+    tieRule: 'friendly',
+    initialStarterIndex: 0,
+    multiplierRound: 9
+  });
+  Engine.forceStartAfterPeek(fr);
+  fr.turnCount = 4;
+  fr.players[0].cards = [{ ...n1 }];
+  fr.players[1].cards = [{ ...n1 }];
+  Engine.applyAction(fr, 'p1', { type: 'CALL_SKREW' });
+  fr.deck.push({ ...n6 });
+  Engine.applyAction(fr, 'p2', { type: 'DRAW_DECK' });
+  Engine.applyAction(fr, 'p2', { type: 'DISCARD_DRAWN' });
+  assert.equal(fr.players[0].lastRoundApplied, 0, 'Friendly tie gives caller 0');
+  assert.equal(fr.players[1].lastRoundApplied, 0, 'Friendly tie gives tied opponent 0');
+
+  // 8. Kooz Double + Tie-Breaker round
+  const kz = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+    totalRounds: 3,
+    enableKoozDouble: true,
+    initialStarterIndex: 0,
+    multiplierRound: 9
+  });
+  Engine.forceStartAfterPeek(kz);
+  kz.players[0].cards = [{ ...n1 }];
+  kz.players[1].cards = [{ ...n6 }];
+  kz.drawnCard = { ...mesaharaty };
+  kz.drawnFrom = 'deck';
+  kz.phase = 'DRAWN_DECISION';
+  Engine.applyAction(kz, 'p1', { type: 'DISCARD_DRAWN' });
+  assert.equal(kz.lastPlacePlayerId, 'p2');
+  assert.equal(Engine.applyAction(kz, 'p2', { type: 'REQUEST_KOOZ_DOUBLE' }).ok, true);
+  Engine.applyAction(kz, 'p1', { type: 'NEXT_ROUND' });
+  assert.equal(kz.roundMultiplier, 2, 'Kooz double must multiply next round x2');
+
+  // 9. Basra anytime mode allows non-active player to match speed-basra & forbids unique cards
+  const ba = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+    basraMode: 'anytime',
+    initialStarterIndex: 0,
+    multiplierRound: 9
+  });
+  Engine.forceStartAfterPeek(ba);
+  ba.players[1].cards = [{ ...n6 }, { ...n1 }];
+  ba.discardPile.push({ ...n6 });
+  ba.basraWindow = { cardKey: 'n6', cardTitle: '6', discardedBy: 'p1', resolved: false, openedAt: Date.now() };
+  ba.currentPlayerIndex = 0; // P1's turn, P2 matches anytime!
+  const anyRes = Engine.applyAction(ba, 'p2', { type: 'ATTEMPT_BASRA', cardIndex: 0 });
+  assert.equal(anyRes.ok, true);
+  assert.equal(anyRes.matched, true);
+}
+
 (async () => {
   testDeckCounts();
   console.log('PASS: testDeckCounts');
@@ -730,6 +930,8 @@ async function testWebSocketServer() {
   console.log('PASS: testWildDiscardOnlyAndCannonPersistence');
   testBotSimulationFullRound();
   console.log('PASS: testBotSimulationFullRound');
+  testCompleteRulesFromSpec();
+  console.log('PASS: testCompleteRulesFromSpec');
   await testWebSocketServer();
   console.log('PASS: testWebSocketServer');
   console.log('All Skrew 5-round, pause, vote, venue audio, and WebSocket server tests passed!');

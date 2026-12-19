@@ -1,4 +1,4 @@
-const CACHE_NAME = 'skrew-v24';
+const CACHE_NAME = 'skrew-v25';
 const ASSETS = [
   '/',
   '/index.html',

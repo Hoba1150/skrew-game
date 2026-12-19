@@ -508,6 +508,28 @@ function scheduleOnlineAutomation(room) {
   }
 }
 
+function pickRoomSettings(msg) {
+  return {
+    includeRamadan: msg.includeRamadan !== false,
+    enableDrinks: msg.enableDrinks !== false,
+    venue: msg.venue || 'ahwa',
+    totalRounds: Number(msg.totalRounds) === 3 ? 3 : 5,
+    botCount: Math.max(0, Math.min(5, Number(msg.botCount) || 0)),
+    lastRoundMode: ['normal', 'double', 'blind_double'].includes(msg.lastRoundMode) ? msg.lastRoundMode : 'blind_double',
+    enableKoozDouble: msg.enableKoozDouble !== false,
+    mesaharatyMode: msg.mesaharatyMode === 'hard' ? 'hard' : 'free',
+    mesaharatyPlacement: msg.mesaharatyPlacement === 'random' ? 'random' : 'late60',
+    thiefMode: msg.thiefMode === 'active' ? 'active' : 'disabled',
+    allowThiefCancelMesaharaty: msg.allowThiefCancelMesaharaty === true,
+    thiefCancelWindowMs: msg.thiefCancelWindowMs === 0 ? 0 : (Number(msg.thiefCancelWindowMs) || 10000),
+    cannonDuration: msg.cannonDuration === '5s' ? '5s' : 'permanent',
+    tieRule: msg.tieRule === 'strict' ? 'strict' : 'friendly',
+    protectSkrewCaller: msg.protectSkrewCaller !== false,
+    basraMode: msg.basraMode === 'anytime' ? 'anytime' : 'active_turn',
+    turnDurationMs: [15000, 20000, 30000].includes(Number(msg.turnDurationMs)) ? Number(msg.turnDurationMs) : 30000
+  };
+}
+
 function handleClientMessage(client, msg) {
   if (!msg || !msg.type) return;
 
@@ -518,13 +540,7 @@ function handleClientMessage(client, msg) {
     const room = {
       code,
       hostId: playerId,
-      settings: {
-        includeRamadan: msg.includeRamadan !== false,
-        enableDrinks: msg.enableDrinks !== false,
-        venue: msg.venue || 'ahwa',
-        totalRounds: 5,
-        botCount: Math.max(0, Math.min(4, Number(msg.botCount) || 0))
-      },
+      settings: pickRoomSettings(msg),
       members: [{ id: playerId, name, isBot: false, client }],
       gameState: null,
       botTimer: null,
@@ -583,13 +599,7 @@ function handleClientMessage(client, msg) {
 
   if (msg.type === 'UPDATE_SETTINGS') {
     if (meta.playerId !== room.hostId || room.gameState) return;
-    room.settings = {
-      includeRamadan: msg.includeRamadan !== false,
-      enableDrinks: msg.enableDrinks !== false,
-      venue: msg.venue || 'ahwa',
-      totalRounds: 5,
-      botCount: Math.max(0, Math.min(5, Number(msg.botCount) || 0))
-    };
+    room.settings = pickRoomSettings({ ...room.settings, ...msg });
     broadcastRoom(room);
     return;
   }
@@ -618,12 +628,9 @@ function handleClientMessage(client, msg) {
     }
     room.members = allPlayers;
     room.gameState = Engine.createGame({
+      ...room.settings,
       players: allPlayers.map((p) => ({ id: p.id, name: p.name, isBot: p.isBot })),
-      includeRamadan: room.settings.includeRamadan,
-      enableDrinks: room.settings.enableDrinks !== false,
-      isOffline: false,
-      venue: room.settings.venue,
-      totalRounds: 5
+      isOffline: false
     });
     broadcastRoom(room);
     scheduleOnlineAutomation(room);

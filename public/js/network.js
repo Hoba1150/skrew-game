@@ -327,15 +327,16 @@
       }
 
       this.localState = Engine.createGame({
+        ...config,
         players,
         includeRamadan: config.includeRamadan !== false,
         enableDrinks: config.enableDrinks !== false,
         isOffline: true,
         venue: config.venue || 'ahwa',
-        totalRounds: 5,
+        totalRounds: Number(config.totalRounds) === 3 ? 3 : 5,
         botDifficulty: config.botDifficulty || 'medium',
         peekDurationMs: 5000,
-        turnDurationMs: 30000,
+        turnDurationMs: [15000, 20000, 30000].includes(Number(config.turnDurationMs)) ? Number(config.turnDurationMs) : 30000,
         pauseBankMs: 120000
       });
 
@@ -535,7 +536,7 @@
       }
     }
 
-    // --- SERVERLESS MULTIPLAYER (PeerJS Primary + MQTT H/E Auto-Fallback) ---
+    // --- SERVERLESS MULTIPLAYER (MQTT-over-WSS H/E Primary for ALL networks + PeerJS Fallback) ---
     sanitizeP2pRoom() {
       const r = this.p2pRoom;
       return {
@@ -591,9 +592,12 @@
       }
     }
 
-    createP2pRoom(opts, attemptChannel = 'P') {
+    createP2pRoom(opts, attemptChannel = 'H') {
       if (attemptChannel === 'P' && typeof globalScope.Peer !== 'function') {
-        attemptChannel = 'H';
+        if (this.handlers.onError) {
+          this.handlers.onError('تعذر فتح غرفة الإنترنت، تأكد من الشبكة وأعد المحاولة.');
+        }
+        return;
       }
       this.destroy();
       this.mode = 'p2p-host';
@@ -610,15 +614,28 @@
           includeRamadan: opts.includeRamadan !== false,
           enableDrinks: opts.enableDrinks !== false,
           venue: opts.venue || 'ahwa',
-          botCount: Math.max(0, Math.min(5, Number(opts.botCount) || 0))
+          totalRounds: Number(opts.totalRounds) === 3 ? 3 : 5,
+          botCount: Math.max(0, Math.min(5, Number(opts.botCount) || 0)),
+          lastRoundMode: opts.lastRoundMode || 'blind_double',
+          enableKoozDouble: opts.enableKoozDouble !== false,
+          mesaharatyMode: opts.mesaharatyMode === 'hard' ? 'hard' : 'free',
+          mesaharatyPlacement: opts.mesaharatyPlacement === 'random' ? 'random' : 'late60',
+          thiefMode: opts.thiefMode === 'active' ? 'active' : 'disabled',
+          allowThiefCancelMesaharaty: opts.allowThiefCancelMesaharaty === true,
+          thiefCancelWindowMs: opts.thiefCancelWindowMs === 0 ? 0 : (Number(opts.thiefCancelWindowMs) || 10000),
+          cannonDuration: opts.cannonDuration === '5s' ? '5s' : 'permanent',
+          tieRule: opts.tieRule === 'strict' ? 'strict' : 'friendly',
+          protectSkrewCaller: opts.protectSkrewCaller !== false,
+          basraMode: opts.basraMode === 'anytime' ? 'anytime' : 'active_turn',
+          turnDurationMs: [15000, 20000, 30000].includes(Number(opts.turnDurationMs)) ? Number(opts.turnDurationMs) : 30000
         },
         gameState: null
       };
 
       const fallbackNext = () => {
         if (this.mode !== 'p2p-host') return;
-        if (attemptChannel === 'P') this.createP2pRoom(opts, 'H');
-        else if (attemptChannel === 'H') this.createP2pRoom(opts, 'E');
+        if (attemptChannel === 'H') this.createP2pRoom(opts, 'E');
+        else if (attemptChannel === 'E') this.createP2pRoom(opts, 'P');
         else if (this.handlers.onError) {
           this.handlers.onError('تعذر فتح غرفة الإنترنت، تأكد من الشبكة وأعد المحاولة.');
         }
@@ -682,6 +699,9 @@
           this.handleP2pHostMessage(null, msg);
         };
         mqtt.onError = () => {
+          if (!settled) { clearTimeout(bootTimer); settled = true; fallbackNext(); }
+        };
+        mqtt.onClose = () => {
           if (!settled) { clearTimeout(bootTimer); settled = true; fallbackNext(); }
         };
         mqtt.connect();
@@ -863,17 +883,17 @@
     async createRoom(opts) {
       const useWs = await this.shouldUseWebSocket(opts.serverUrl);
       if (!useWs) {
-        this.createP2pRoom(opts, 'P');
+        // Use MQTT-over-WSS (HiveMQ -> EMQX) as primary so players on DIFFERENT networks/4G/5G connect reliably without TURN failures
+        this.createP2pRoom(opts, 'H');
         return;
       }
       this.connectOnline(opts.serverUrl, () => {
         this.ws.send(JSON.stringify({
+          ...opts,
           type: 'CREATE_ROOM',
           playerId: this.youId,
           playerName: opts.playerName,
-          includeRamadan: opts.includeRamadan,
-          venue: opts.venue || 'ahwa',
-          botCount: opts.botCount
+          venue: opts.venue || 'ahwa'
         }));
       });
     }
@@ -896,9 +916,7 @@
 
     updateRoomSettings(settings) {
       if (this.mode === 'p2p-host' && this.p2pRoom && !this.p2pRoom.gameState) {
-        if (typeof settings.includeRamadan === 'boolean') this.p2pRoom.settings.includeRamadan = settings.includeRamadan;
-        if (typeof settings.enableDrinks === 'boolean') this.p2pRoom.settings.enableDrinks = settings.enableDrinks;
-        if (typeof settings.venue === 'string') this.p2pRoom.settings.venue = settings.venue;
+        Object.assign(this.p2pRoom.settings, settings);
         if (settings.botCount !== undefined) {
           this.p2pRoom.settings.botCount = Math.max(0, Math.min(5, Number(settings.botCount) || 0));
         }
@@ -926,12 +944,9 @@
         }
         this.p2pRoom.members = allPlayers;
         this.p2pRoom.gameState = Engine.createGame({
+          ...this.p2pRoom.settings,
           players: allPlayers.map((p) => ({ id: p.id, name: p.name, isBot: p.isBot })),
-          includeRamadan: this.p2pRoom.settings.includeRamadan,
-          enableDrinks: this.p2pRoom.settings.enableDrinks !== false,
-          isOffline: false,
-          venue: this.p2pRoom.settings.venue,
-          totalRounds: 5
+          isOffline: false
         });
         this.broadcastP2pRoom();
         return;

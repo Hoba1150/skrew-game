@@ -5,6 +5,16 @@
     ? require('./cards.js')
     : globalScope.SkrewCards;
 
+  const UNIQUE_NO_BASRA = new Set([
+    'ramadan_cannon',
+    'ramadan_khoshaf',
+    'ramadan_mesaharaty',
+    'khod_bas',
+    'shoof_w_baddel',
+    'ala_kefak',
+    'el_haramy'
+  ]);
+
   const ABILITY_LABELS = {
     PEEK_OWN: 'بص في ورقتك',
     PEEK_OTHER: 'بص في ورقة غيرك',
@@ -131,7 +141,7 @@
           { id: 'bot3', name: 'بندق', isBot: true, difficulty: 'easy' }
         ];
 
-    const totalRounds = Number(cfg.totalRounds) || 5;
+    const totalRounds = Number(cfg.totalRounds) === 3 ? 3 : (Number(cfg.totalRounds) || 5);
     const venue = cfg.venue || 'ahwa';
     const settings = {
       includeRamadan: cfg.includeRamadan !== false,
@@ -145,7 +155,19 @@
       turnDurationMs: Number(cfg.turnDurationMs) || 30000,
       pauseBankMs: Number(cfg.pauseBankMs) || 120000,
       voteDurationMs: Number(cfg.voteDurationMs) || 12000,
-      mesaharatyDurationMs: Number(cfg.mesaharatyDurationMs) || 10000
+      mesaharatyDurationMs: Number(cfg.thiefCancelWindowMs !== undefined ? cfg.thiefCancelWindowMs : (cfg.mesaharatyDurationMs || 10000)),
+      // Rules settings from Skru 3D Complete Rules
+      lastRoundMode: ['normal', 'double', 'blind_double'].includes(cfg.lastRoundMode) ? cfg.lastRoundMode : 'blind_double',
+      enableKoozDouble: cfg.enableKoozDouble !== false,
+      mesaharatyMode: cfg.mesaharatyMode === 'hard' ? 'hard' : 'free',
+      mesaharatyPlacement: cfg.mesaharatyPlacement === 'random' ? 'random' : 'late60',
+      thiefMode: cfg.thiefMode === 'active' ? 'active' : 'disabled',
+      allowThiefCancelMesaharaty: cfg.allowThiefCancelMesaharaty === true,
+      thiefCancelWindowMs: cfg.thiefCancelWindowMs === 0 ? 0 : (Number(cfg.thiefCancelWindowMs) || 10000),
+      cannonDuration: cfg.cannonDuration === '5s' ? '5s' : 'permanent',
+      tieRule: cfg.tieRule === 'strict' ? 'strict' : 'friendly',
+      protectSkrewCaller: cfg.protectSkrewCaller !== false,
+      basraMode: cfg.basraMode === 'anytime' ? 'anytime' : 'active_turn'
     };
 
     const randomFirstStarter = Number.isInteger(cfg.initialStarterIndex)
@@ -165,6 +187,10 @@
       multiplierRound,
       roundMultiplier: 1,
       multiplierVote: null,
+      koozDoubleRequested: false,
+      lastPlacePlayerId: null,
+      isTieBreaker: false,
+      tieBreakerPlayerIds: [],
       pauseState: null,
       mesaharatyWindow: null,
       roundStarterIndex: randomFirstStarter,
@@ -294,8 +320,12 @@
       state.roundStarterIndex = (state.roundStarterIndex + 1) % state.players.length;
     }
 
-    if (state.round === state.multiplierRound) {
-      state.roundMultiplier = 1;
+    const isLastRound = state.round === state.settings.totalRounds;
+    const hasKoozDouble = !!state.koozDoubleRequested;
+    state.koozDoubleRequested = false;
+
+    if (state.round === state.multiplierRound && !state.isTieBreaker) {
+      state.roundMultiplier = hasKoozDouble ? 2 : 1;
       state.phase = 'MULTIPLIER_VOTE';
       const votes = {};
       state.players.forEach((p) => {
@@ -312,14 +342,34 @@
       return;
     }
 
-    state.roundMultiplier = 1;
+    if (isLastRound && (state.settings.lastRoundMode === 'double' || state.settings.lastRoundMode === 'blind_double')) {
+      state.roundMultiplier = 2;
+    } else if (hasKoozDouble) {
+      state.roundMultiplier = 2;
+    } else {
+      state.roundMultiplier = 1;
+    }
     state.multiplierVote = null;
     beginRoundDeal(state);
   }
 
+  function placeMesaharatyLate(deck, placement) {
+    if (placement === 'random') return deck;
+    const idx = deck.findIndex((c) => c.key === 'ramadan_mesaharaty');
+    if (idx < 0) return deck;
+    const [card] = deck.splice(idx, 1);
+    // deck.pop() draws from the end, so late 60% of the draw pile lives at indices [0, floor(len * 0.6)]
+    const maxPos = Math.max(0, Math.floor(deck.length * 0.6));
+    const insertAt = Math.floor(Math.random() * (maxPos + 1));
+    deck.splice(insertAt, 0, card);
+    return deck;
+  }
+
   function beginRoundDeal(state) {
-    const rawDeck = shuffle(Cards.buildDeck({ includeRamadan: state.settings.includeRamadan }));
-    const isRound5NoPeek = state.round === 5;
+    let rawDeck = shuffle(Cards.buildDeck({ includeRamadan: state.settings.includeRamadan }));
+    rawDeck = placeMesaharatyLate(rawDeck, state.settings.mesaharatyPlacement);
+    const isLastRound = state.round === state.settings.totalRounds && !state.isTieBreaker;
+    const isRound5NoPeek = isLastRound && state.settings.lastRoundMode === 'blind_double';
 
     state.players.forEach((p) => {
       p.cards = [];
@@ -355,7 +405,13 @@
       }
     });
 
-    const firstDiscard = rawDeck.pop();
+    // Rule: never start the discard pile with Mesaharaty; any starting action card is treated as dead
+    let firstDiscard = rawDeck.pop();
+    if (firstDiscard && firstDiscard.key === 'ramadan_mesaharaty' && rawDeck.length > 0) {
+      rawDeck.unshift(firstDiscard);
+      rawDeck = placeMesaharatyLate(rawDeck, state.settings.mesaharatyPlacement);
+      firstDiscard = rawDeck.pop();
+    }
     state.deck = rawDeck;
     state.discardPile = firstDiscard ? [firstDiscard] : [];
     state.currentPlayerIndex = state.roundStarterIndex;
@@ -376,11 +432,16 @@
     if (isRound5NoPeek) {
       state.phase = 'TURN_START';
       resetTurnTimer(state);
-      addLog(state, `الجولة ${state.round} (بدون كشف الكروت!) — دور ${state.players[state.currentPlayerIndex].name}`);
+      const multTag = state.roundMultiplier > 1 ? ` ×${state.roundMultiplier}` : '';
+      addLog(state, `الجولة ${state.round} (عمياني دبل${multTag}!) — دور ${state.players[state.currentPlayerIndex].name}`);
     } else {
       clearTurnTimer(state);
       state.phase = 'INITIAL_PEEK';
-      const note = state.round === 4 ? ' (ممنوع الإيقاف المؤقت)' : '';
+      const notes = [];
+      if (state.isTieBreaker) notes.push('جولة فاصلة!');
+      if (state.roundMultiplier > 1) notes.push(`دبل ×${state.roundMultiplier}`);
+      if (state.round === 4 && state.settings.totalRounds === 5) notes.push('ممنوع الإيقاف المؤقت');
+      const note = notes.length ? ` (${notes.join(' • ')})` : '';
       addLog(state, `الجولة ${state.round}${note} — اختر كارتين`);
     }
   }
@@ -418,8 +479,22 @@
     return { ok: true };
   }
 
+  function isBlindRoundActive(state) {
+    return !state.isTieBreaker && state.round === state.settings.totalRounds && state.settings.lastRoundMode === 'blind_double';
+  }
+
   function pickInitialCard(state, playerId, cardIndex) {
-    if (state.phase !== 'INITIAL_PEEK') return { ok: false, error: 'ليست مرحلة البداية' };
+    if (state.phase !== 'INITIAL_PEEK') {
+      if (isBlindRoundActive(state) && state.phase === 'TURN_START') {
+        const pBlind = state.players.find((x) => x.id === playerId);
+        if (pBlind) {
+          givePenaltyCard(state, pBlind, 'محاولة النظر في جولة العمياني (+2)');
+          givePenaltyCard(state, pBlind, 'عقوبة العمياني');
+          return { ok: true, penalty: true };
+        }
+      }
+      return { ok: false, error: 'ليست مرحلة البداية' };
+    }
     if (state.pauseState) return { ok: false, error: 'اللعبة متوقفة مؤقتاً' };
     const p = state.players.find((x) => x.id === playerId);
     if (!p || p.peekReady) return { ok: false, error: 'تم التأكيد بالفعل' };
@@ -485,6 +560,10 @@
   }
 
   function openBasraWindow(state, card, discardedBy) {
+    if (!card || UNIQUE_NO_BASRA.has(card.key)) {
+      state.basraWindow = null;
+      return;
+    }
     state.basraWindow = {
       cardKey: card.key,
       cardTitle: card.title,
@@ -566,24 +645,25 @@
     advanceTurn(state);
   }
 
-  function resolveMesaharatyTimeout(state) {
-    if (state.phase !== 'MESAHARATY_CHALLENGE' || !state.mesaharatyWindow) return { ok: false };
-    const mw = state.mesaharatyWindow;
+  function triggerForcedSkrewNow(state, callerName) {
     state.mesaharatyWindow = null;
-
-    state.skrewCallerIndex = mw.callerIndex;
+    state.skrewCallerIndex = null;
     state.forcedSkrew = true;
-    state.finalTurnsRemaining = state.players.length - 1;
+    state.finalTurnsRemaining = 0;
     state.drawnCard = null;
     state.drawnFrom = null;
     state.pendingAction = null;
-    state.turnCount += 1;
-    state.currentPlayerIndex = (mw.callerIndex + 1) % state.players.length;
-    state.phase = 'TURN_START';
-    resetTurnTimer(state);
-    setFx(state, { type: 'CALL_SKREW', actorId: mw.callerId, forced: true });
-    addLog(state, `🥁 انتهت المهلة — سكرو إجباري من ${mw.callerName}!`);
-    return { ok: true };
+    state.tablePeek = null;
+    setFx(state, { type: 'CALL_SKREW', actorId: state.players[state.currentPlayerIndex]?.id, forced: true });
+    addLog(state, `🥁 سكرو إجباري (المسحراتي)${callerName ? ` من ${callerName}` : ''} على الكل — بدون دور أخير وبدون تدبيل!`);
+    finishRound(state);
+    return { ok: true, forcedSkrew: true };
+  }
+
+  function resolveMesaharatyTimeout(state) {
+    if (state.phase !== 'MESAHARATY_CHALLENGE' || !state.mesaharatyWindow) return { ok: false };
+    const mw = state.mesaharatyWindow;
+    return triggerForcedSkrewNow(state, mw.callerName);
   }
 
   function counterMesaharatyWithThief(state, playerId, cardIndex) {
@@ -789,26 +869,55 @@
     clearTurnTimer(state);
 
     state.players.forEach((p) => {
-      p.cards.forEach((c) => { c.revealedToAll = true; });
+      p.cards.forEach((c) => {
+        c.revealedToAll = true;
+        delete c.revealedUntil;
+      });
       const raw = p.cards.reduce((sum, c) => sum + c.value, 0);
       p.lastRoundRaw = raw;
       p.lastRoundApplied = raw;
     });
 
-    const minRaw = Math.min(...state.players.map((p) => p.lastRoundRaw));
+    const scoringPlayers = state.isTieBreaker && state.tieBreakerPlayerIds.length > 0
+      ? state.players.filter((p) => state.tieBreakerPlayerIds.includes(p.id))
+      : state.players;
+    const minRaw = Math.min(...scoringPlayers.map((p) => p.lastRoundRaw));
     const mult = state.roundMultiplier || 1;
 
-    if (state.skrewCallerIndex !== null) {
+    if (state.forcedSkrew) {
+      // Forced Skrew (المسحراتي): applies to EVERYONE with NO doubling penalty on anyone (including whoever drew/played it)!
+      const winners = [];
+      state.players.forEach((p) => {
+        if (p.lastRoundRaw === minRaw) {
+          p.lastRoundApplied = 0;
+          winners.push(p.name);
+        } else {
+          p.lastRoundApplied = p.lastRoundRaw * mult;
+        }
+      });
+      const multNote = mult > 1 ? ` (معامل الجولة ×${mult})` : '';
+      addLog(state, `🥁 المسحراتي على الكل! ${winners.join(' و ')} أقل مجموع (0)${multNote} — بدون عقوبة تدبيل!`);
+    } else if (state.skrewCallerIndex !== null) {
       const caller = state.players[state.skrewCallerIndex];
+      const someoneLower = state.players.some(
+        (p, idx) => idx !== state.skrewCallerIndex && p.lastRoundRaw < caller.lastRoundRaw
+      );
       const someoneEqualOrLower = state.players.some(
         (p, idx) => idx !== state.skrewCallerIndex && p.lastRoundRaw <= caller.lastRoundRaw
       );
+      const callerFailed = state.settings.tieRule === 'strict' ? someoneEqualOrLower : someoneLower;
 
-      if (!someoneEqualOrLower && caller.lastRoundRaw === minRaw) {
-        state.players.forEach((p, idx) => {
-          p.lastRoundApplied = idx === state.skrewCallerIndex ? 0 : p.lastRoundRaw * mult;
+      if (!callerFailed && caller.lastRoundRaw === minRaw) {
+        const tiedWinners = [];
+        state.players.forEach((p) => {
+          if (p.lastRoundRaw === minRaw) {
+            p.lastRoundApplied = 0;
+            tiedWinners.push(p.name);
+          } else {
+            p.lastRoundApplied = p.lastRoundRaw * mult;
+          }
         });
-        addLog(state, `${caller.name} كسب الجولة (0 نقطة)!`);
+        addLog(state, `${tiedWinners.join(' و ')} كسب الجولة (0 نقطة)!`);
       } else {
         state.players.forEach((p, idx) => {
           if (idx === state.skrewCallerIndex) {
@@ -819,7 +928,7 @@
             p.lastRoundApplied = p.lastRoundRaw * mult;
           }
         });
-        addLog(state, `سكرو اتقلبت على ${caller.name}!`);
+        addLog(state, `سكرو اتقلبت على ${caller.name}! (×2 عقوبة)`);
       }
     } else {
       const winners = [];
@@ -835,12 +944,35 @@
     }
 
     state.players.forEach((p) => {
-      p.totalScore += p.lastRoundApplied;
+      if (!state.isTieBreaker || state.tieBreakerPlayerIds.includes(p.id)) {
+        p.totalScore += p.lastRoundApplied;
+      }
     });
 
-    if (state.round >= state.settings.totalRounds) {
+    // Track last place (الكوز) for optional Kooz Double before next round deal
+    const byHighest = state.players.slice().sort((a, b) => b.totalScore - a.totalScore);
+    state.lastPlacePlayerId = byHighest[0] ? byHighest[0].id : null;
+    state.koozDoubleRequested = false;
+
+    if (state.isTieBreaker) {
       state.phase = 'MATCH_END';
+      const sortedTb = scoringPlayers.slice().sort((a, b) => a.lastRoundRaw - b.lastRoundRaw);
+      state.winnerId = sortedTb[0].id;
+      addLog(state, `🏆 بطل الجولة الفاصلة: ${sortedTb[0].name}!`);
+      return;
+    }
+
+    if (state.round >= state.settings.totalRounds) {
       const sorted = state.players.slice().sort((a, b) => a.totalScore - b.totalScore);
+      const lowestTotal = sorted[0].totalScore;
+      const tiedLeaders = sorted.filter((p) => p.totalScore === lowestTotal);
+      if (tiedLeaders.length > 1) {
+        state.tieBreakerPlayerIds = tiedLeaders.map((p) => p.id);
+        state.isTieBreaker = true;
+        addLog(state, `⚔️ تعادل على الصدارة (${lowestTotal} نقطة) — جولة فاصلة بين ${tiedLeaders.map((p) => p.name).join(' و ')}!`);
+        return;
+      }
+      state.phase = 'MATCH_END';
       state.winnerId = sorted[0].id;
       addLog(state, `🏆 بطل الجولات الـ ${state.settings.totalRounds}: ${sorted[0].name}!`);
     }
@@ -973,6 +1105,16 @@
       return { ok: true };
     }
 
+    if (action.type === 'REQUEST_KOOZ_DOUBLE') {
+      if (state.phase !== 'ROUND_END') return { ok: false, error: 'متاح قبل توزيع الجولة التالية فقط' };
+      if (!state.settings.enableKoozDouble) return { ok: false, error: 'دبل الكوز معطّل في إعدادات الغرفة' };
+      if (state.lastPlacePlayerId !== playerId) return { ok: false, error: 'صاحب المركز الأخير (الكوز) فقط يطلب الدبل' };
+      state.koozDoubleRequested = true;
+      const kp = state.players.find((x) => x.id === playerId);
+      addLog(state, `🔥 ${kp ? kp.name : 'الكوز'} طلب جعل الجولة القادمة دبل ×2!`);
+      return { ok: true };
+    }
+
     if (action.type === 'NEXT_ROUND') {
       if (state.phase !== 'ROUND_END') return { ok: false, error: 'الجولة لم تنته' };
       startNextRound(state);
@@ -1050,6 +1192,9 @@
       }
 
       if (action.type === 'CALL_SKREW') {
+        if (state.settings.mesaharatyMode === 'hard') {
+          return { ok: false, error: 'الوضع الصعب مفعّل: السكرو عن طريق المسحراتي فقط!' };
+        }
         if (state.skrewCallerIndex !== null) {
           return givePenaltyCard(state, active, 'إعلان سكرو مكرر');
         }
@@ -1075,14 +1220,19 @@
 
     if (state.phase === 'DRAWN_DECISION') {
       if (action.type === 'DRAW_DECK' || action.type === 'DRAW_DISCARD') {
-        // Clicking the other pile on the table drops the drawn card onto discard normally without penalty
-        if ((state.drawnFrom === 'deck' && action.type === 'DRAW_DISCARD') || (state.drawnFrom === 'discard' && action.type === 'DRAW_DECK')) {
+        if (state.drawnFrom === 'deck' && action.type === 'DRAW_DISCARD') {
           return applyAction(state, playerId, { type: 'DISCARD_DRAWN' });
+        }
+        if (state.drawnFrom === 'discard' && action.type === 'DRAW_DECK') {
+          return { ok: false, error: 'إجباري تبدّل الكارت اللي أخدته من الأرض بأحد كروتك!' };
         }
         return { ok: true, noop: true };
       }
 
       if (action.type === 'SWAP_HAND_CARD') {
+        if (state.settings.mesaharatyMode === 'hard' && state.drawnFrom === 'deck' && state.drawnCard && state.drawnCard.key === 'ramadan_mesaharaty') {
+          return { ok: false, error: 'في الوضع الصعب: المسحراتي إجباري يتفعل فوراً ولا يُبدّل!' };
+        }
         const idx = Number(action.cardIndex);
         if (!Number.isInteger(idx) || idx < 0 || idx >= active.cards.length) {
           return { ok: false, error: 'ورقة غير صحيحة' };
@@ -1097,18 +1247,22 @@
       if (action.type === 'DISCARD_DRAWN') {
         const card = state.drawnCard;
         const fromDiscard = state.drawnFrom === 'discard';
+        if (fromDiscard) {
+          return { ok: false, error: 'الكارت المأخوذ من الأرض إجباري تبدّله بأحد كروتك (لا يمكن رميه مباشرة)' };
+        }
         state.discardPile.push(card);
         state.drawnCard = null;
         state.drawnFrom = null;
 
-        if (!fromDiscard && card.ability) {
+        const isDisabledThief = card.ability === 'THIEF_STEAL' && state.settings.thiefMode !== 'active';
+        if (card.ability && !isDisabledThief) {
           setFx(state, { type: 'DISCARD_ACTION', actorId: active.id, cardId: card.id, ability: card.ability });
           return startCardAbility(state, active, card.ability, card.title);
         }
 
-        if (!fromDiscard) openBasraWindow(state, card, active.id);
+        openBasraWindow(state, card, active.id);
         setFx(state, { type: 'DISCARD_DRAWN', actorId: active.id, cardId: card.id });
-        addLog(state, fromDiscard ? `${active.name} أنزل (${card.title}) على الأرض` : `${active.name} رمى (${card.title})`);
+        addLog(state, isDisabledThief ? `${active.name} رمى الحرامي (كارت مقفل بقيمة 10)` : `${active.name} رمى (${card.title})`);
         advanceTurn(state);
         return { ok: true };
       }
@@ -1145,22 +1299,47 @@
   function startCardAbility(state, actor, ability, sourceTitle) {
     if (ability === 'FORCED_SKREW') {
       if (state.skrewCallerIndex === null) {
-        // 10-second challenge window for all players to inspect all their cards and drop الحرامي to cancel!
         clearTurnTimer(state);
         closeBasraWindow(state);
         state.tablePeek = null;
+        if (!state.settings.allowThiefCancelMesaharaty) {
+          setFx(state, { type: 'MESAHARATY_START', actorId: actor.id, instant: true });
+          return triggerForcedSkrewNow(state, actor.name);
+        }
+        if (state.settings.thiefCancelWindowMs === 0) {
+          // Auto instant check for El Haramy among all players
+          let holder = null;
+          let thiefIdx = -1;
+          for (const pl of state.players) {
+            const idx = pl.cards.findIndex((c) => c.key === 'el_haramy');
+            if (idx >= 0) { holder = pl; thiefIdx = idx; break; }
+          }
+          if (holder && thiefIdx >= 0) {
+            const [thrown] = holder.cards.splice(thiefIdx, 1);
+            rebuildMemoryAfterRemoval(holder, thiefIdx);
+            rebuildOppMapsAfterRemoval(state, holder.id, thiefIdx);
+            delete thrown.revealedToAll;
+            state.discardPile.push(thrown);
+            setFx(state, { type: 'MESAHARATY_CANCELLED', actorId: holder.id, cardId: thrown.id });
+            addLog(state, `🥷 تم إلغاء المسحراتي تلقائياً بالحرامي مع ${holder.name}!`);
+            if (!checkEmptyHandEnd(state)) advanceTurn(state);
+            return { ok: true, cancelled: true };
+          }
+          setFx(state, { type: 'MESAHARATY_START', actorId: actor.id, instant: true });
+          return triggerForcedSkrewNow(state, actor.name);
+        }
+        const secs = Math.round(state.settings.thiefCancelWindowMs / 1000);
         state.phase = 'MESAHARATY_CHALLENGE';
         state.mesaharatyWindow = {
           callerIndex: state.currentPlayerIndex,
           callerId: actor.id,
           callerName: actor.name,
-          expiresAt: Date.now() + state.settings.mesaharatyDurationMs
+          expiresAt: Date.now() + state.settings.thiefCancelWindowMs
         };
         setFx(state, { type: 'MESAHARATY_START', actorId: actor.id });
-        addLog(state, `🥁 ${actor.name} نزل (المسحراتي)! 10ث لإنزال (الحرامي) وإلغاء السكرو!`);
+        addLog(state, `🥁 ${actor.name} نزل (المسحراتي)! ${secs}ث لإنزال (الحرامي) وإلغاء السكرو!`);
         return { ok: true };
       }
-      openBasraWindow(state, { key: 'ramadan_mesaharaty', title: sourceTitle }, actor.id);
       addLog(state, `${actor.name} رمى (${sourceTitle})`);
       advanceTurn(state);
       return { ok: true };
@@ -1189,11 +1368,12 @@
     }
 
     if (ability === 'WILD_ACTION') {
-      const availableAbilities = getDiscardWildAbilities(state);
+      let availableAbilities = getDiscardWildAbilities(state).filter((ab) => (
+        ab !== 'THIEF_STEAL' || state.settings.thiefMode === 'active'
+      ));
       if (availableAbilities.length === 0) {
-        addLog(state, `🃏 ${actor.name} لعب (${sourceTitle || 'على كيفك'}) — لا توجد كروت أكشن على الأرض بعد`);
-        advanceTurn(state);
-        return { ok: true };
+        // Rule (Section 5.8): if no action card has been played yet, allow Peek Own or Peek Other
+        availableAbilities = ['PEEK_OWN', 'PEEK_OTHER'];
       }
       state.phase = 'ACTION_PENDING';
       state.pendingAction = {
@@ -1211,11 +1391,17 @@
     state.pendingAction = {
       type: ability,
       playerId: actor.id,
-      step: 'SELECT',
+      step: ability === 'PEEK_ALL' ? 'MODE' : 'SELECT',
       selections: {}
     };
     addLog(state, `${actor.name} لعب (${sourceTitle || ABILITY_LABELS[ability]})`);
     return { ok: true };
+  }
+
+  function isSkrewProtectedTarget(state, targetPlayerId) {
+    if (!state.settings.protectSkrewCaller || state.forcedSkrew || state.skrewCallerIndex === null) return false;
+    const caller = state.players[state.skrewCallerIndex];
+    return !!(caller && caller.id === targetPlayerId);
   }
 
   function resolvePendingAction(state, actor, action) {
@@ -1231,7 +1417,7 @@
           return startCardAbility(state, actor, chosen, `على كيفك (${ABILITY_LABELS[chosen]})`);
         }
         pa.type = chosen;
-        pa.step = 'SELECT';
+        pa.step = chosen === 'PEEK_ALL' ? 'MODE' : 'SELECT';
         pa.selections = {};
         addLog(state, `${actor.name}: ${ABILITY_LABELS[chosen]}`);
         return { ok: true };
@@ -1290,6 +1476,9 @@
         if (!target || !Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= target.cards.length) {
           return { ok: false, error: 'اختر ورقة خصم' };
         }
+        if (isSkrewProtectedTarget(state, target.id)) {
+          return { ok: false, error: 'ورق مُعلن السكرو محمي خلال الدور الأخير!' };
+        }
         const aId = actor.cards[ownIdx].id;
         const bId = target.cards[targetIdx].id;
         clearSlotInOppMaps(state, actor.id, ownIdx);
@@ -1306,6 +1495,9 @@
         const target = state.players.find((p) => p.id === action.targetPlayerId && p.id !== actor.id);
         if (!Number.isInteger(ownIdx) || ownIdx < 0 || ownIdx >= actor.cards.length || !target) {
           return { ok: false, error: 'اختر ورقة وخصم' };
+        }
+        if (isSkrewProtectedTarget(state, target.id)) {
+          return { ok: false, error: 'ورق مُعلن السكرو محمي خلال الدور الأخير!' };
         }
         const [given] = actor.cards.splice(ownIdx, 1);
         delete given.revealedToAll;
@@ -1325,6 +1517,9 @@
           const targetIdx = Number(action.targetIndex);
           if (!Number.isInteger(ownIdx) || ownIdx < 0 || ownIdx >= actor.cards.length || !target || !Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= target.cards.length) {
             return { ok: false, error: 'اختر ورقتك وورقة خصم' };
+          }
+          if (isSkrewProtectedTarget(state, target.id)) {
+            return { ok: false, error: 'ورق مُعلن السكرو محمي خلال الدور الأخير!' };
           }
           const ownCard = actor.cards[ownIdx];
           const targetCard = target.cards[targetIdx];
@@ -1397,6 +1592,9 @@
           if (!target || !Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= target.cards.length) {
             return { ok: false, error: 'اختر ورقة خصم' };
           }
+          if (isSkrewProtectedTarget(state, target.id)) {
+            return { ok: false, error: 'ورق مُعلن السكرو محمي خلال الدور الأخير!' };
+          }
           const targetCard = target.cards[targetIdx];
           if (actor.oppKnownMap) {
             actor.oppKnownMap[`${target.id}:${targetIdx}`] = { key: targetCard.key, value: targetCard.value, title: targetCard.title };
@@ -1464,6 +1662,47 @@
       }
 
       case 'PEEK_ALL': {
+        // Supports Option A (OWN_2: peek 2 own cards) AND Option B (ALL_OPP: peek 1 from every opponent)
+        if (pa.step === 'MODE') {
+          if (action.mode === 'OWN_2' || action.mode === 'ALL_OPP') {
+            pa.mode = action.mode;
+            pa.step = 'SELECT';
+            return { ok: true };
+          }
+          if (action.selections) {
+            pa.mode = 'ALL_OPP';
+            pa.step = 'SELECT';
+          } else if (Array.isArray(action.ownIndices)) {
+            pa.mode = 'OWN_2';
+            pa.step = 'SELECT';
+          } else {
+            return { ok: false, error: 'اختر: كارتين من ورقك أم كارت من كل لاعب' };
+          }
+        }
+        if (pa.mode === 'OWN_2') {
+          const ownIndices = Array.isArray(action.ownIndices) ? action.ownIndices.map(Number) : [];
+          const uniq = [...new Set(ownIndices)].filter((i) => Number.isInteger(i) && i >= 0 && i < actor.cards.length);
+          const needed = Math.min(2, actor.cards.length);
+          if (uniq.length < needed) {
+            return { ok: false, error: `اختر ${needed} كروت مختلفة من ورقك` };
+          }
+          const picked = uniq.slice(0, needed);
+          const items = [];
+          picked.forEach((idx) => {
+            const cSeen = actor.cards[idx];
+            if (cSeen) {
+              actor.knownMap[idx] = { key: cSeen.key, value: cSeen.value, title: cSeen.title };
+              items.push({ playerId: actor.id, cardIndex: idx });
+            }
+          });
+          if (!actor.isBot) {
+            state.tablePeek = { viewerId: actor.id, items, expiresAt: Date.now() + 4000 };
+          }
+          setFx(state, { type: 'PEEK_ALL', actorId: actor.id });
+          addLog(state, `🎡 ${actor.name}: كعب داير (بص في ورقتين من ورقه)!`);
+          advanceTurn(state);
+          return { ok: true };
+        }
         const selections = action.selections || {};
         const opponents = state.players.filter((p) => p.id !== actor.id);
         const items = [];
@@ -1496,8 +1735,12 @@
         if (!Number.isInteger(ownIdx) || ownIdx < 0 || ownIdx >= actor.cards.length) {
           return { ok: false, error: 'اختر ورقة من ورقك' };
         }
+        if (state.settings.thiefMode === 'active' && actor.cards[ownIdx].key === 'el_haramy') {
+          return { ok: false, error: 'لا يمكن رمي كارت الحرامي بالبصرة في وضع الحرامي المفعّل!' };
+        }
         const [removed] = actor.cards.splice(ownIdx, 1);
         delete removed.revealedToAll;
+        delete removed.revealedUntil;
         rebuildMemoryAfterRemoval(actor, ownIdx);
         rebuildOppMapsAfterRemoval(state, actor.id, ownIdx);
         state.discardPile.push(removed);
@@ -1511,8 +1754,14 @@
       case 'REVEAL_PLAYER': {
         const target = state.players.find((p) => p.id === action.targetPlayerId && p.id !== actor.id);
         if (!target) return { ok: false, error: 'اختر خصماً' };
+        if (isSkrewProtectedTarget(state, target.id)) {
+          return { ok: false, error: 'ورق مُعلن السكرو محمي خلال الدور الأخير!' };
+        }
+        const expAt = state.settings.cannonDuration === '5s' ? Date.now() + 5000 : null;
         target.cards.forEach((c, idx) => {
           c.revealedToAll = true;
+          if (expAt) c.revealedUntil = expAt;
+          else delete c.revealedUntil;
           state.players.forEach((pl) => {
             if (pl.id !== target.id && pl.oppKnownMap) {
               pl.oppKnownMap[`${target.id}:${idx}`] = { key: c.key, value: c.value, title: c.title };
@@ -1520,7 +1769,7 @@
           });
         });
         setFx(state, { type: 'CANNON', actorId: actor.id, targetId: target.id });
-        addLog(state, `💣 المدفع على ${target.name}!`);
+        addLog(state, `💣 المدفع على ${target.name}${expAt ? ' (5 ثوانٍ)' : ''}!`);
         advanceTurn(state);
         return { ok: true };
       }
@@ -1615,14 +1864,20 @@
       return { ok: false, error: 'غير متاح الآن' };
     }
 
-    // Rule: Basra is ONLY available to the active player whose turn it is
     const active = getActivePlayer(state);
-    if (!active || active.id !== playerId || state.phase !== 'TURN_START') {
+    if (state.settings.basraMode === 'anytime') {
+      if (state.basraWindow && state.basraWindow.discardedBy === playerId) {
+        return { ok: false, error: 'لا يمكنك البصر على نفس الكارت الذي رميته' };
+      }
+    } else if (!active || active.id !== playerId || state.phase !== 'TURN_START') {
       return givePenaltyCard(state, player, 'بصرة في غير دورك');
     }
 
     if (!state.basraWindow || state.basraWindow.resolved) {
       return givePenaltyCard(state, player, 'بصرة بعد فوات الفرصة');
+    }
+    if (UNIQUE_NO_BASRA.has(state.basraWindow.cardKey)) {
+      return { ok: false, error: 'ممنوع البصرة على الكروت الفريدة!' };
     }
 
     const idx = Number(cardIndex);
@@ -1759,6 +2014,7 @@
       const safeMargin = bot.difficulty === 'hard' ? 2.5 : (bot.difficulty === 'medium' ? 1.5 : 0.5);
 
       const canCallConfidentSkrew = (
+        state.settings.mesaharatyMode !== 'hard' &&
         state.skrewCallerIndex === null &&
         state.turnCount >= state.players.length &&
         allKnown &&
@@ -1788,15 +2044,17 @@
       const firstUnknown = bot.cards.findIndex((_, i) => !bot.knownMap[i]);
 
       if (state.drawnFrom === 'discard') {
-        if (card.value < worstVal) {
-          return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
-        }
-        return { type: 'DISCARD_DRAWN' };
+        return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
       }
 
       // Discard action cards for tactical gain (unless we have a giant >=15 card and low ability value, or Forced Skrew with high score!)
       if (card.ability) {
+        if (card.ability === 'THIEF_STEAL' && state.settings.thiefMode !== 'active') {
+          if (card.value < worstVal) return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
+          return { type: 'DISCARD_DRAWN' };
+        }
         if (card.ability === 'FORCED_SKREW') {
+          if (state.settings.mesaharatyMode === 'hard') return { type: 'DISCARD_DRAWN' };
           const allKnown = Object.keys(bot.knownMap).length >= bot.cards.length;
           const myEst = allKnown ? Object.values(bot.knownMap).reduce((s, m) => s + m.value, 0) : estimateBotHandScore(bot);
           if (myEst <= 2) return { type: 'DISCARD_DRAWN' };
@@ -1829,19 +2087,23 @@
       const worstOwnVal = bot.knownMap[worstOwnIdx] ? bot.knownMap[worstOwnIdx].value : 6.5;
       const hasUnknownOwn = bot.cards.some((_, i) => !bot.knownMap[i]);
 
+      const targetableOpps = oppStats.filter((o) => !isSkrewProtectedTarget(state, o.opp.id));
+      const safeOpps = targetableOpps.length > 0 ? targetableOpps : oppStats;
+      const safeDanger = safeOpps[0] || dangerOpp;
+
       // Best opponent card to inspect/steal
       const pickStealTarget = () => {
-        const knownLow = oppStats.find((o) => o.lowestKnownIdx >= 0 && o.lowestKnownVal <= 3);
+        const knownLow = safeOpps.find((o) => o.lowestKnownIdx >= 0 && o.lowestKnownVal <= 3);
         if (knownLow) return { playerId: knownLow.opp.id, cardIndex: knownLow.lowestKnownIdx };
-        const pool = oppStats.find((o) => o.firstUnknownIdx >= 0) || dangerOpp;
+        const pool = safeOpps.find((o) => o.firstUnknownIdx >= 0) || safeDanger;
         const cIdx = pool.firstUnknownIdx >= 0 ? pool.firstUnknownIdx : Math.floor(Math.random() * pool.opp.cards.length);
         return { playerId: pool.opp.id, cardIndex: cIdx };
       };
 
       const pickBlindSwapTarget = () => {
-        const knownLow = oppStats.find((o) => o.lowestKnownIdx >= 0 && o.lowestKnownVal < worstOwnVal);
+        const knownLow = safeOpps.find((o) => o.lowestKnownIdx >= 0 && o.lowestKnownVal < worstOwnVal);
         if (knownLow) return { playerId: knownLow.opp.id, cardIndex: knownLow.lowestKnownIdx };
-        const pool = oppStats.find((o) => o.firstUnknownIdx >= 0) || dangerOpp;
+        const pool = safeOpps.find((o) => o.firstUnknownIdx >= 0) || safeDanger;
         const cIdx = pool.firstUnknownIdx >= 0 ? pool.firstUnknownIdx : 0;
         return { playerId: pool.opp.id, cardIndex: cIdx };
       };
@@ -1885,7 +2147,8 @@
           return { type: 'ACTION_SELECT', ownIndex: worstOwnIdx, targetPlayerId: t.playerId, targetIndex: t.cardIndex };
         }
         case 'GIVE_CARD': {
-          const strongestThreat = oppStats[0];
+          const strongestThreat = safeDanger;
+          if (!strongestThreat) return null;
           return { type: 'ACTION_SELECT', ownIndex: worstOwnIdx, targetPlayerId: strongestThreat.opp.id };
         }
         case 'PEEK_AND_SWAP': {
@@ -1897,16 +2160,34 @@
           return { type: 'ACTION_SELECT', targetPlayerId: t.playerId, targetIndex: t.cardIndex };
         }
         case 'PEEK_ALL': {
+          if (pa.step === 'MODE') {
+            const unknownOwn = bot.cards.map((_, i) => i).filter((i) => !bot.knownMap[i]);
+            if (unknownOwn.length >= 2 || safeOpps.length === 0) {
+              return { type: 'ACTION_SELECT', mode: 'OWN_2' };
+            }
+            return { type: 'ACTION_SELECT', mode: 'ALL_OPP' };
+          }
+          if (pa.mode === 'OWN_2') {
+            const unk = bot.cards.map((_, i) => i).filter((i) => !bot.knownMap[i]);
+            const picks = unk.concat(bot.cards.map((_, i) => i)).filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 2);
+            return { type: 'ACTION_SELECT', ownIndices: picks };
+          }
           const selections = {};
           oppStats.forEach((o) => {
             selections[o.opp.id] = o.firstUnknownIdx >= 0 ? o.firstUnknownIdx : 0;
           });
           return { type: 'ACTION_SELECT', selections };
         }
-        case 'FREE_BASRA':
-          return { type: 'ACTION_SELECT', ownIndex: worstOwnIdx };
+        case 'FREE_BASRA': {
+          let idx = worstOwnIdx;
+          if (state.settings.thiefMode === 'active' && bot.cards[idx]?.key === 'el_haramy') {
+            idx = bot.cards.findIndex((c) => c.key !== 'el_haramy');
+            if (idx < 0) idx = 0;
+          }
+          return { type: 'ACTION_SELECT', ownIndex: idx };
+        }
         case 'REVEAL_PLAYER': {
-          const leastKnown = oppStats.slice().sort((a, b) => a.knownOpp - b.knownOpp)[0] || dangerOpp;
+          const leastKnown = safeOpps.slice().sort((a, b) => a.knownOpp - b.knownOpp)[0] || safeDanger;
           return { type: 'ACTION_SELECT', targetPlayerId: leastKnown.opp.id };
         }
         case 'DRAW_4_PICK_1': {
@@ -1931,6 +2212,15 @@
     const active = getActivePlayer(state);
     const isEnd = state.phase === 'ROUND_END' || state.phase === 'MATCH_END';
     const now = Date.now();
+    // Auto-expire temporary Cannon 5s reveals cleanly
+    state.players.forEach((p) => {
+      p.cards.forEach((c) => {
+        if (c.revealedUntil && now > c.revealedUntil) {
+          c.revealedToAll = false;
+          delete c.revealedUntil;
+        }
+      });
+    });
     const activePeek = state.tablePeek && state.tablePeek.viewerId === viewerId && now <= state.tablePeek.expiresAt
       ? state.tablePeek
       : null;
@@ -1944,6 +2234,10 @@
       roundMultiplier: state.roundMultiplier,
       multiplierRound: state.multiplierRound,
       multiplierVote: state.multiplierVote,
+      koozDoubleRequested: !!state.koozDoubleRequested,
+      lastPlacePlayerId: state.lastPlacePlayerId || null,
+      isTieBreaker: !!state.isTieBreaker,
+      tieBreakerPlayerIds: state.tieBreakerPlayerIds || [],
       mesaharatyWindow: state.mesaharatyWindow,
       pauseAllowed: !state.settings.isOffline && state.round !== 4,
       pauseState: state.pauseState,
@@ -1970,6 +2264,7 @@
             type: state.pendingAction.type,
             playerId: state.pendingAction.playerId,
             step: state.pendingAction.step,
+            mode: state.pendingAction.mode,
             availableAbilities: state.pendingAction.playerId === viewerId ? state.pendingAction.availableAbilities : undefined,
             options: state.pendingAction.playerId === viewerId ? state.pendingAction.options : undefined,
             selections: state.pendingAction.playerId === viewerId ? state.pendingAction.selections : undefined

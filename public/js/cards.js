@@ -19,7 +19,7 @@
     shoof_w_baddel: { key: 'shoof_w_baddel', title: 'شوف وبدل', badge: '10', value: 10, count: 1, theme: 'blue', category: 'action', ability: 'PEEK_AND_SWAP', desc: 'بص على ورقة من عندك وورقة من عند خصمك، وقرر تبدّلهم أو تسيبهم.' },
     kaab_dayer: { key: 'kaab_dayer', title: 'كعب داير', badge: '10', value: 10, count: 2, theme: 'blue', category: 'action', ability: 'PEEK_ALL', desc: 'بص على ورقة واحدة من عند كل لاعب على الطاولة.' },
     basra_card: { key: 'basra_card', title: 'بصرة', badge: '10', value: 10, count: 2, theme: 'blue', category: 'action', ability: 'FREE_BASRA', desc: 'ارمِ أي ورقة من ورقك مباشرة على الأرض كـ "بصرة مجانية" لتقليل ورقك.' },
-    el_haramy: { key: 'el_haramy', title: 'الحرامي', badge: '10', value: 10, count: 1, theme: 'blue', category: 'action', ability: 'THIEF_STEAL', desc: 'بص على ورقة من عند خصم، ولو عجبتك اسرقها وبدّلها بورقة من عندك!' },
+    el_haramy: { key: 'el_haramy', title: 'الحرامي', badge: '10', value: 10, count: 1, theme: 'blue', category: 'action', ability: 'THIEF_STEAL', desc: 'في نسخة رمضان: كارت مقفل بقيمة 10 (أو يبطل المسحراتي عند التفعيل). في الوضع المفعّل: شوف ورقة خصم واسرقها.' },
     ala_kefak: { key: 'ala_kefak', title: 'على كيفك', badge: '10', value: 10, count: 1, theme: 'blue', category: 'action', ability: 'WILD_ACTION', desc: 'اختار أي قدرة أكشن تعجبك ونفذها فوراً!' },
 
     screwdriver: { key: 'screwdriver', title: 'سكرو درايفر', badge: '0', value: 0, count: 2, theme: 'green', category: 'special', ability: null, desc: 'كارت بمفك سكرو — قيمته صفر نقطة! حافظ عليه.' },
@@ -29,7 +29,7 @@
 
     ramadan_cannon: { key: 'ramadan_cannon', title: 'المدفع', subtitle: 'اختار لاعب يكشف كل ورقه', badge: '10', value: 10, count: 1, theme: 'ramadan', category: 'action', ability: 'REVEAL_PLAYER', ramadan: true, desc: 'كارت رمضان: اختر أي لاعب ليكشف جميع أوراقه أمام الجميع!' },
     ramadan_khoshaf: { key: 'ramadan_khoshaf', title: 'الخشاف', subtitle: 'اسحب ٤ واختار ١', badge: '10', value: 10, count: 1, theme: 'ramadan', category: 'action', ability: 'DRAW_4_PICK_1', ramadan: true, desc: 'كارت رمضان: اسحب 4 كروت سرية من الميدان واختار 1 تبدّله بورقة من عندك.' },
-    ramadan_mesaharaty: { key: 'ramadan_mesaharaty', title: 'المسحراتي', subtitle: 'سكرو إجباري', badge: '10', value: 10, count: 1, theme: 'ramadan', category: 'action', ability: 'FORCED_SKREW', ramadan: true, desc: 'كارت رمضان: إعلان "سكرو إجباري"! تبدأ اللفة الأخيرة فوراً للجميع.' }
+    ramadan_mesaharaty: { key: 'ramadan_mesaharaty', title: 'المسحراتي', subtitle: 'سكرو إجباري', badge: '10', value: 10, count: 1, theme: 'ramadan', category: 'action', ability: 'FORCED_SKREW', ramadan: true, desc: 'كارت رمضان: سكرو إجباري على الكل فوراً وتنتهي الجولة بدون دور أخير وبدون تدبيل عقوبة على أي لاعب!' }
   };
 
   function buildDeck(options) {

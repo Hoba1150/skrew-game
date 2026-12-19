@@ -186,6 +186,7 @@
     uniform float uSkrewPulse;
     uniform float uActiveAngle;
     uniform float uHasActive;
+    uniform float uUrgency;
     uniform float uMode;
     // Modes:
     // 0 = Tabletop Felt (Premium Baize + Gold Inlay)
@@ -236,6 +237,11 @@
       vec3 diffuse = vec3(0.15, 0.12, 0.10) * max(dot(N, vec3(0,1,0)), 0.0);
       vec3 specular = F0 * pow(max(0.0, 1.0 - roughness), 2.0) * vec3(0.3, 0.25, 0.2);
       return diffuse + specular;
+    }
+
+    // ACES Filmic Tone Mapping for rich cinema highlights without harsh white clipping
+    vec3 acesFilm(vec3 x) {
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
     }
 
     void main() {
@@ -293,6 +299,10 @@
           float sp = 0.5 + 0.5 * sin(uTime * 5.0);
           felt = mix(felt, vec3(0.7, 0.05, 0.1), uSkrewPulse * 0.45 * sp * smoothstep(1.8, 5.2, r));
         }
+        if (uUrgency > 0.01) {
+          float up = 0.5 + 0.5 * sin(uTime * 8.5);
+          felt += vec3(0.95, 0.32, 0.08) * uUrgency * up * 0.24 * smoothstep(3.1, 5.22, r);
+        }
 
         // PBR Lighting for fabric (sheen + diffuse)
         float roughness = 0.92;
@@ -303,8 +313,8 @@
         vec3 spec = F * D * V * vec3(1.0, 0.85, 0.6) * 0.15;
         vec3 sheen = vec3(0.15, 0.12, 0.08) * pow(1.0 - NdotV, 3.0) * (1.0 - roughness);
         vec3 ibl = sampleIBL(N, roughness, F0);
-        vec3 col = felt * (vec3(0.35, 0.38, 0.42) * hemi + vec3(0.8, 0.72, 0.62) * NdotL + vec3(0.15, 0.18, 0.22) * max(dot(N, L2), 0.0)) + spec + sheen + ibl * 0.3;
-        gl_FragColor = vec4(col, 1.0);
+        vec3 col = felt * (vec3(0.35, 0.38, 0.42) * hemi + vec3(0.84, 0.74, 0.62) * NdotL + vec3(0.16, 0.20, 0.25) * max(dot(N, L2), 0.0)) + spec + sheen + ibl * 0.32;
+        gl_FragColor = vec4(acesFilm(col * 1.15), 1.0);
         
       } else if (uMode < 1.5) {
         // ===== 1: PBR WOOD WITH CLEARCOAT (Mahogany / Walnut / Oak) =====
@@ -629,13 +639,53 @@
     attribute vec2 aUv;
     uniform mat4 uVP;
     uniform mat4 uModel;
+    uniform vec4 uFlex;     // x: bendX (arch along Z), y: bendZ (curl along X), z: twist, w: cornerPeel
+    uniform vec2 uFlutter;  // x: flutter amplitude, y: flutter phase
     varying vec3 vWorldPos;
     varying vec3 vNorm;
     varying vec2 vUv;
     void main() {
-      vec4 wp = uModel * vec4(aPos, 1.0);
+      vec3 p = aPos;
+      vec3 n = aNorm;
+      float flexMag = abs(uFlex.x) + abs(uFlex.y) + abs(uFlex.z) + abs(uFlex.w) + uFlutter.x;
+      if (flexMag > 0.0001) {
+        // Normalize card local coords roughly to [-1, 1] for natural paper curvature
+        float nx = p.x / 0.49;
+        float nz = p.z / 0.71;
+        float dy = uFlex.x * (nz * nz - 0.25)
+                 + uFlex.y * (nx * nx - 0.25)
+                 + uFlex.z * (nx * nz);
+        float dDyDx = (2.0 * uFlex.y * nx + uFlex.z * nz) / 0.49;
+        float dDyDz = (2.0 * uFlex.x * nz + uFlex.z * nx) / 0.71;
+
+        // Subtle finger corner peel lifting lower edge naturally
+        if (abs(uFlex.w) > 0.0001) {
+          float cornerDist = max(0.0, nx * 0.65 + nz * 0.85 - 0.15);
+          dy += uFlex.w * cornerDist * cornerDist * 0.55;
+          dDyDx += uFlex.w * cornerDist * 0.72 / 0.49;
+          dDyDz += uFlex.w * cornerDist * 0.94 / 0.71;
+        }
+
+        // Aerodynamic paper wave ripple during flight/snap
+        if (uFlutter.x > 0.0001) {
+          float wArg = nz * 3.8 - uFlutter.y;
+          float wave = sin(wArg);
+          float dWave = cos(wArg) * 3.8 / 0.71;
+          float edgeAmp = 0.35 + 0.65 * abs(nz);
+          dy += uFlutter.x * wave * edgeAmp;
+          dDyDz += uFlutter.x * dWave * edgeAmp;
+        }
+
+        p.y += dy;
+        // Tilt normal along deformed paper slope so linen sheen rolls realistically across curved card!
+        if (abs(n.y) > 0.5) {
+          float s = n.y > 0.0 ? 1.0 : -1.0;
+          n = normalize(vec3(-dDyDx * s, n.y, -dDyDz * s));
+        }
+      }
+      vec4 wp = uModel * vec4(p, 1.0);
       vWorldPos = wp.xyz;
-      vNorm = normalize(mat3(uModel) * aNorm);
+      vNorm = normalize(mat3(uModel) * n);
       vUv = aUv;
       gl_Position = uVP * wp;
     }
@@ -651,7 +701,13 @@
     uniform float uTime;
     uniform float uHighlight;
     uniform float uUseTex;
+    uniform float uFoil;
     uniform vec4 uSolidColor;
+
+    float paperHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    vec3 acesCard(vec3 x) {
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
     
     // PBR Functions
     float D_GGX(float NdotH, float roughness) {
@@ -687,6 +743,16 @@
       vec4 tex = uUseTex > 0.5 ? texture2D(uTex, vUv) : uSolidColor;
       if (uUseTex > 0.5 && tex.a < 0.15) discard;
 
+      // Ambient dust mote soft circle mode (uHighlight < -2.5)
+      if (uHighlight < -2.5) {
+        vec2 dp = (vUv - 0.5) * 2.0;
+        float dr = length(dp);
+        float glow = smoothstep(1.0, 0.0, dr);
+        glow = glow * glow;
+        gl_FragColor = vec4(uSolidColor.rgb, uSolidColor.a * glow);
+        return;
+      }
+
       // Glass/transparent overlay (for peek glass effect)
       if (uHighlight < -1.5) {
         float glassFresnel = pow(1.0 - max(abs(dot(N, V)), 0.0), 2.1);
@@ -711,38 +777,43 @@
         return;
       }
 
-      // PBR Card Material (Premium linen-finish playing card)
-      float rough = 0.88;  // Linen finish
-      vec3 F0 = vec3(0.025);
+      // Tactile linen-finish cardstock micro-weave (breaks up flat plastic look)
+      float weaveA = sin(vUv.x * 165.0) * sin(vUv.y * 235.0);
+      float grain = (paperHash(floor(vUv * vec2(140.0, 200.0))) - 0.5) * 0.025;
+      float rough = clamp(0.66 + weaveA * 0.09, 0.52, 0.86);
+      vec3 F0 = vec3(0.032);
       vec3 F = F_Schlick(VdotH, F0);
       float D = D_GGX(NdotH, rough);
       float Vis = V_SmithGGX(NdotV, rough);
-      vec3 spec = F * D * Vis * vec3(1.0, 0.92, 0.8) * 0.12;
-      
-      // Sheen (fabric-like highlight at grazing angles)
-      float sheen = exp(-pow((vUv.x + vUv.y - 1.0 - sin(uTime * 0.9) * 0.45) * 6.5, 2.0)) * 0.05;
-      
-      // IBL
+      vec3 spec = F * D * Vis * vec3(1.0, 0.92, 0.78) * 0.28;
+
+      // Sweeping silky varnish sheen reacting dynamically to viewing angle & card flex!
+      float viewShift = dot(N, V) * 0.65 + vUv.x * 0.85 + vUv.y * 0.75;
+      float sheen = exp(-pow((fract(viewShift * 0.35 + uTime * 0.03) - 0.5) * 7.5, 2.0)) * (0.045 + weaveA * 0.015);
+      // Special / Ramadan metallic gold foil shimmer
+      float foilBand = exp(-pow((vUv.x * 0.8 + vUv.y * 0.55 - 0.65 - sin(uTime * 1.15 + vWorldPos.x) * 0.38) * 9.0, 2.0));
+      vec3 foilCol = vec3(1.0, 0.84, 0.38) * foilBand * uFoil * 0.34;
+
+      // Soft warm overhead key + cool rim bounce
       vec3 ibl = sampleIBL(N, rough, F0);
-      
-      // Base lighting
-      vec3 lightCol = vec3(0.78, 0.78, 0.82) + vec3(0.35, 0.32, 0.28) * NdotL + vec3(0.08, 0.1, 0.14) * rimFill;
-      vec3 lit = tex.rgb * lightCol + vec3(1.0, 0.95, 0.85) * (spec * 0.2 + sheen) + ibl * 0.25;
+      vec3 lightCol = vec3(0.76, 0.76, 0.80) + vec3(0.42, 0.36, 0.28) * NdotL + vec3(0.10, 0.13, 0.18) * rimFill;
+      vec3 lit = (tex.rgb + grain) * lightCol + vec3(1.0, 0.94, 0.82) * (spec * 0.35 + sheen) + foilCol + ibl * 0.22;
 
       // Highlight system (selection, basra, action pick)
       float fresnel = pow(1.0 - NdotV, 2.2);
       float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
-      float rimMask = smoothstep(0.03, 0.003, edgeDist);
-      if (uHighlight > 0.5 && uHighlight < 1.5) {           // Selectable (white glow)
-        lit = mix(lit, vec3(1.0, 1.0, 1.0), rimMask * 0.3 + fresnel * 0.06);
-      } else if (uHighlight >= 1.5 && uHighlight < 2.5) {   // Selected (green glow)
-        lit = mix(lit, vec3(0.7, 1.0, 0.8), rimMask * 0.38 + fresnel * 0.09);
-      } else if (uHighlight >= 2.5) {                        // Basra/Danger (red pulse)
-        float pulse = 0.6 + 0.4 * sin(uTime * 9.0);
-        lit = mix(lit, vec3(1.0, 0.35, 0.35), rimMask * 0.5 * pulse + fresnel * 0.12);
+      float rimMask = smoothstep(0.036, 0.004, edgeDist);
+      if (uHighlight > 0.5 && uHighlight < 1.5) {           // Selectable (warm ivory-gold edge glow)
+        float gp = 0.78 + 0.22 * sin(uTime * 4.5);
+        lit = mix(lit, vec3(1.0, 0.93, 0.68), rimMask * 0.42 * gp + fresnel * 0.08);
+      } else if (uHighlight >= 1.5 && uHighlight < 2.5) {   // Selected (crisp emerald glow)
+        lit = mix(lit, vec3(0.42, 1.0, 0.68), rimMask * 0.48 + fresnel * 0.11);
+      } else if (uHighlight >= 2.5) {                        // Basra/Danger (crimson pulse)
+        float pulse = 0.6 + 0.4 * sin(uTime * 9.5);
+        lit = mix(lit, vec3(1.0, 0.28, 0.24), rimMask * 0.58 * pulse + fresnel * 0.14);
       }
 
-      gl_FragColor = vec4(lit, tex.a * uSolidColor.a);
+      gl_FragColor = vec4(acesCard(lit * 1.06), tex.a * uSolidColor.a);
     }
   `;
 
@@ -960,10 +1031,67 @@
     return createMeshBuffers(gl, p, n, uv, [0, 2, 1, 0, 3, 2]);
   }
 
-  // True 3D rounded-corner card slab mesh so corners are smoothly curved (no sharp rectangle artifacts!)
+  // Flexible subdivided rounded-corner playing card mesh so cards bend, curl & flutter like real paper!
   function buildRoundedCardSlabMesh(gl, w, h, t, r) {
     const hw = w / 2, hh = h / 2, ht = t / 2;
     const rad = Math.min(r, hw * 0.35, hh * 0.35);
+    const nx = 10;
+    const nz = 14;
+
+    // Project any grid point strictly inside the rounded-rectangle boundary so corners stay silky smooth
+    const clampToRounded = (x, z) => {
+      const ix = hw - rad;
+      const iz = hh - rad;
+      const ax = Math.abs(x);
+      const az = Math.abs(z);
+      if (ax > ix && az > iz) {
+        const dx = ax - ix;
+        const dz = az - iz;
+        const len = Math.hypot(dx, dz) || 1;
+        if (len > rad) {
+          return [
+            Math.sign(x) * (ix + (dx / len) * rad),
+            Math.sign(z) * (iz + (dz / len) * rad)
+          ];
+        }
+      }
+      return [x, z];
+    };
+
+    const buildSideGrid = (yPos, ny, mirrorU) => {
+      const p = [], n = [], uv = [], idx = [];
+      for (let iz = 0; iz <= nz; iz++) {
+        const vz = (iz / nz - 0.5) * h;
+        for (let ix = 0; ix <= nx; ix++) {
+          const vx = (ix / nx - 0.5) * w;
+          const [cx, cz] = clampToRounded(vx, vz);
+          p.push(cx, yPos, cz);
+          n.push(0, ny, 0);
+          const u = mirrorU ? (0.5 - cx / w) : (cx / w + 0.5);
+          uv.push(u, cz / h + 0.5);
+        }
+      }
+      const stride = nx + 1;
+      for (let iz = 0; iz < nz; iz++) {
+        for (let ix = 0; ix < nx; ix++) {
+          const a = iz * stride + ix;
+          const b = a + 1;
+          const c = a + stride;
+          const d = c + 1;
+          if (ny > 0) {
+            idx.push(a, c, b, b, c, d);
+          } else {
+            idx.push(a, b, c, b, d, c);
+          }
+        }
+      }
+      return createMeshBuffers(gl, p, n, uv, idx);
+    };
+
+    const backMesh = buildSideGrid(ht, 1, false);
+    const faceMesh = buildSideGrid(-ht, -1, true);
+
+    // Perimeter ring for ultra-thin cream cotton-core paper edge
     const segsPerCorner = 5;
     const corners = [
       { cx: hw - rad, cz: -hh + rad, a0: -Math.PI / 2, a1: 0 },
@@ -978,44 +1106,16 @@
         ring.push([c.cx + Math.cos(a) * rad, c.cz + Math.sin(a) * rad]);
       }
     });
-
-    // Back (+Y)
-    const bp = [0, ht, 0], bn = [0, 1, 0], buv = [0.5, 0.5], bi = [];
-    ring.forEach(([x, z]) => {
-      bp.push(x, ht, z);
-      bn.push(0, 1, 0);
-      buv.push(x / w + 0.5, z / h + 0.5);
-    });
-    for (let i = 1; i <= ring.length; i++) {
-      const next = i === ring.length ? 1 : i + 1;
-      bi.push(0, next, i);
-    }
-    const backMesh = createMeshBuffers(gl, bp, bn, buv, bi);
-
-    // Face (-Y, mirrored X UV so after rotZ = PI it reads cleanly upright)
-    const fp = [0, -ht, 0], fn = [0, -1, 0], fuv = [0.5, 0.5], fi = [];
-    ring.forEach(([x, z]) => {
-      fp.push(x, -ht, z);
-      fn.push(0, -1, 0);
-      fuv.push(0.5 - x / w, z / h + 0.5);
-    });
-    for (let i = 1; i <= ring.length; i++) {
-      const next = i === ring.length ? 1 : i + 1;
-      fi.push(0, i, next);
-    }
-    const faceMesh = createMeshBuffers(gl, fp, fn, fuv, fi);
-
-    // Ivory paper edge strip around rounded perimeter
     const ep = [], en = [], euv = [], ei = [];
     for (let i = 0; i < ring.length; i++) {
       const [x0, z0] = ring[i];
       const [x1, z1] = ring[(i + 1) % ring.length];
       const dx = x1 - x0, dz = z1 - z0;
       const len = Math.hypot(dx, dz) || 1;
-      const nx = dz / len, nz = -dx / len;
+      const nnx = dz / len, nnz = -dx / len;
       const b = ep.length / 3;
       ep.push(x0, -ht, z0, x1, -ht, z1, x1, ht, z1, x0, ht, z0);
-      en.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+      en.push(nnx, 0, nnz, nnx, 0, nnz, nnx, 0, nnz, nnx, 0, nnz);
       euv.push(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5);
       ei.push(b, b + 1, b + 2, b, b + 2, b + 3);
     }
@@ -1038,7 +1138,20 @@
       this.entities = new Map();
       this.flights = [];
       this.particles = [];
+      this.projectiles = [];
       this.rings = [];
+      this.dustMotes = [];
+      for (let i = 0; i < 34; i++) {
+        this.dustMotes.push({
+          angle: Math.random() * Math.PI * 2,
+          radius: 0.6 + Math.random() * 5.8,
+          y: 0.5 + Math.random() * 4.4,
+          speed: 0.08 + Math.random() * 0.16,
+          bob: Math.random() * Math.PI * 2,
+          size: 0.035 + Math.random() * 0.045,
+          alpha: 0.12 + Math.random() * 0.22
+        });
+      }
       this.sipTimers = new Map();
       this.smokeTimers = new Map();
       this.smokePlumes = [];
@@ -1157,8 +1270,8 @@
           this.wallFrameMesh = buildBoxMesh(gl, 1.08, 1.08, 0.12);
           this.artTextures = new Map();
 
-          // True rounded-corner 3D card slab + fast solid stacked deck block
-          this.cardSlab = buildRoundedCardSlabMesh(gl, 0.98, 1.42, 0.022, 0.085);
+          // Ultra-thin flexible subdivided playing card mesh (feels like linen cardstock, not solid slab!)
+          this.cardSlab = buildRoundedCardSlabMesh(gl, 0.98, 1.42, 0.006, 0.088);
           this.deckBlockMesh = buildBoxMesh(gl, 0.99, 1.0, 1.43);
           this.chairPedestalMesh = buildCylinderMesh(gl, 0.20, 0.42, 1.25, 10);
           this._matTmp = new Float32Array(16);
@@ -1180,8 +1293,8 @@
               aUv: gl.getAttribLocation(prog, 'aUv')
             };
           };
-          this.worldLoc = getLocs(this.worldProg, ['uVP', 'uModel', 'uCamPos', 'uTime', 'uVenue', 'uMode', 'uSkrewPulse', 'uActiveAngle', 'uHasActive']);
-          this.cardLoc = getLocs(this.cardProg, ['uVP', 'uModel', 'uCamPos', 'uTime', 'uHighlight', 'uUseTex', 'uSolidColor', 'uTex']);
+          this.worldLoc = getLocs(this.worldProg, ['uVP', 'uModel', 'uCamPos', 'uTime', 'uVenue', 'uMode', 'uSkrewPulse', 'uActiveAngle', 'uHasActive', 'uUrgency']);
+          this.cardLoc = getLocs(this.cardProg, ['uVP', 'uModel', 'uCamPos', 'uTime', 'uHighlight', 'uUseTex', 'uFoil', 'uSolidColor', 'uTex', 'uFlex', 'uFlutter']);
           this.shadowLoc = {
             uVP: gl.getUniformLocation(this.shadowProg, 'uVP'),
             uModel: gl.getUniformLocation(this.shadowProg, 'uModel'),
@@ -1860,15 +1973,31 @@
         existing.target = target;
         if (target.card) existing.card = target.card;
       } else {
+        // Stable subtle paper memory curl unique per card so table cards look alive & organic
+        let h = 0;
+        for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+        const memCurl = ((Math.abs(h) % 11) - 5) * 0.0028;
         this.entities.set(id, {
           id,
           pos: [target.pos[0], target.pos[1], target.pos[2]],
+          prevPos: [target.pos[0], target.pos[1], target.pos[2]],
+          vel: [0, 0, 0],
           rotX: target.rotX,
           rotY: target.rotY,
           rotZ: target.rotZ,
           scale: target.scale,
           card: target.card,
-          target
+          target,
+          bendX: memCurl,
+          bendZ: -memCurl * 0.6,
+          bendXVel: 0,
+          bendZVel: 0,
+          twist: 0,
+          peel: 0,
+          flutter: 0,
+          flutterPhase: Math.abs(h % 628) / 100,
+          memCurl,
+          landSlap: 0
         });
       }
     }
@@ -2109,10 +2238,17 @@
       }
 
       if (fx.type === 'CANNON') {
+        const aPos = fx.actorId ? this.getSeatWorldPos(fx.actorId) : [0, 0.4, 0];
         const tPos = this.getSeatWorldPos(fx.targetId);
-        this.spawnBurst(tPos, [1.0, 0.55, 0.15], 32);
-        this.rings.push({ pos: [tPos[0], 0.04, tPos[2]], color: [1.0, 0.4, 0.15], age: 0, duration: 0.85, maxScale: 2.5 });
-        this.camShake = 0.38;
+        this.projectiles.push({
+          from: [aPos[0], 0.45, aPos[2]],
+          to: [tPos[0], 0.25, tPos[2]],
+          age: 0,
+          duration: 0.48
+        });
+        this.spawnBurst(tPos, [1.0, 0.55, 0.15], 38);
+        this.rings.push({ pos: [tPos[0], 0.04, tPos[2]], color: [1.0, 0.4, 0.15], age: 0, duration: 0.90, maxScale: 2.8 });
+        this.camShake = 0.42;
         if (this.callbacks.onCallout) this.callbacks.onCallout(tPos, '💣 المدفع!', true);
         return;
       }
@@ -2337,17 +2473,58 @@
         const f = this.flights[i];
         f.elapsed += dt;
         if (f.elapsed >= f.delay + f.duration) {
+          // Trigger realistic paper slap bounce when card lands on felt or pile!
+          const landed = this.entities.get(f.id);
+          if (landed) {
+            landed.landSlap = 1.0;
+            landed.bendXVel -= 2.1;
+            if (f.id.startsWith('__disc_')) {
+              this.rings.push({ pos: [landed.pos[0], 0.015, landed.pos[2]], color: [0.95, 0.88, 0.72], age: 0, duration: 0.36, maxScale: 1.05 });
+            }
+          }
           this.flights.splice(i, 1);
         } else {
           activeFlights.set(f.id, f);
         }
       }
 
+      // Advance cannon projectile arcs
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const pr = this.projectiles[i];
+        pr.age += dt;
+        const p = Math.min(1, pr.age / pr.duration);
+        const px = pr.from[0] + (pr.to[0] - pr.from[0]) * p;
+        const pz = pr.from[2] + (pr.to[2] - pr.from[2]) * p;
+        const py = pr.from[1] + (pr.to[1] - pr.from[1]) * p + Math.sin(p * Math.PI) * 2.1;
+        this.particles.push({
+          pos: [px, py, pz],
+          vel: [(Math.random() - 0.5) * 0.6, 0.4 + Math.random() * 0.5, (Math.random() - 0.5) * 0.6],
+          color: [1.0, 0.68, 0.18],
+          age: 0,
+          life: 0.25 + Math.random() * 0.14,
+          size: 0.08
+        });
+        if (pr.age >= pr.duration) this.projectiles.splice(i, 1);
+      }
+
       for (const [id, ent] of this.entities) {
         const t = ent.target;
         const isHovered = this.hoveredId === id && t.selectable;
-        const hoverLift = isHovered ? 0.24 : 0;
-        const hoverScale = isHovered ? t.scale * 1.07 : t.scale;
+        const hoverLift = isHovered ? 0.26 : 0;
+        const hoverScale = isHovered ? t.scale * 1.075 : t.scale;
+
+        if (!ent.prevPos) {
+          ent.prevPos = [ent.pos[0], ent.pos[1], ent.pos[2]];
+          ent.vel = [0, 0, 0];
+        }
+        const prevX = ent.pos[0], prevY = ent.pos[1], prevZ = ent.pos[2];
+        const prevRotZ = ent.rotZ;
+
+        let targetBendX = ent.memCurl || 0;
+        let targetBendZ = -(ent.memCurl || 0) * 0.6;
+        let targetTwist = 0;
+        let targetPeel = isHovered ? 0.12 : 0;
+        let targetFlutter = 0;
 
         const flight = activeFlights.get(id);
         if (flight) {
@@ -2358,24 +2535,67 @@
           } else {
             const p = Math.min(1, (flight.elapsed - flight.delay) / flight.duration);
             const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+            const sinArc = Math.sin(p * Math.PI);
             ent.pos[0] = flight.from[0] + (t.pos[0] - flight.from[0]) * ease;
             ent.pos[2] = flight.from[2] + (t.pos[2] - flight.from[2]) * ease;
-            const arc = Math.sin(p * Math.PI) * flight.arcHeight;
+            const arc = sinArc * flight.arcHeight;
             ent.pos[1] = flight.from[1] + (t.pos[1] - flight.from[1]) * ease + arc;
-            ent.rotY = t.rotY + Math.sin(p * Math.PI) * flight.spinY;
-            ent.rotX = damp(ent.rotX, t.rotX - Math.sin(p * Math.PI) * 0.24, 7.5, dt);
-            ent.rotZ = damp(ent.rotZ, t.rotZ, 6.2, dt);
+            ent.rotY = t.rotY + sinArc * flight.spinY;
+            // Aerodynamic pitch & bank into motion curve so card glides like real playing card!
+            ent.rotX = damp(ent.rotX, t.rotX - sinArc * 0.34, 8.2, dt);
+            ent.rotZ = damp(ent.rotZ, t.rotZ, 6.8, dt);
+
+            targetBendX = -sinArc * 0.19;
+            targetBendZ = sinArc * 0.085;
+            targetTwist = Math.sin(p * Math.PI * 2) * 0.105 * (flight.spinY >= 0 ? 1 : -1);
+            targetFlutter = sinArc * 0.036;
           }
         } else {
-          ent.pos[0] = damp(ent.pos[0], t.pos[0], 6.0, dt);
-          ent.pos[2] = damp(ent.pos[2], t.pos[2], 6.0, dt);
-          ent.rotX = damp(ent.rotX, t.rotX + (isHovered ? 0.16 : 0), 6.8, dt);
-          ent.rotY = dampAngle(ent.rotY, t.rotY, 6.4, dt);
-          ent.rotZ = damp(ent.rotZ, t.rotZ, 5.4, dt);
+          ent.pos[0] = damp(ent.pos[0], t.pos[0], 6.4, dt);
+          ent.pos[2] = damp(ent.pos[2], t.pos[2], 6.4, dt);
+          ent.rotX = damp(ent.rotX, t.rotX + (isHovered ? 0.19 : 0), 7.2, dt);
+          ent.rotY = dampAngle(ent.rotY, t.rotY, 6.8, dt);
+          ent.rotZ = damp(ent.rotZ, t.rotZ, 5.8, dt);
 
-          const flipBump = Math.abs(Math.sin(ent.rotZ)) * 0.50;
-          ent.pos[1] = damp(ent.pos[1], t.pos[1] + hoverLift + flipBump, 6.2, dt);
+          const flipBump = Math.abs(Math.sin(ent.rotZ)) * 0.54;
+          const slapLift = (ent.landSlap || 0) * Math.sin((1 - (ent.landSlap || 0)) * Math.PI * 3.0) * 0.04;
+          ent.pos[1] = damp(ent.pos[1], t.pos[1] + hoverLift + flipBump, 6.6, dt) + Math.max(0, slapLift);
+
+          // Card visibly arches mid-flip like flexible linen cardstock!
+          const flipFlex = Math.abs(Math.sin(ent.rotZ));
+          const rotZSpeed = Math.abs(ent.rotZ - prevRotZ) / Math.max(0.001, dt);
+          if (flipFlex > 0.06) {
+            targetBendZ += flipFlex * 0.16;
+            targetTwist += Math.sin(ent.rotZ) * 0.06;
+            targetFlutter += Math.min(0.025, rotZSpeed * 0.004);
+          }
+          if (isHovered) {
+            targetBendX += 0.055;
+            targetTwist += Math.sin(this.time * 3.2) * 0.015;
+          }
         }
+
+        // Velocity-driven air drag bend for all moving cards
+        const vx = (ent.pos[0] - prevX) / Math.max(0.001, dt);
+        const vy = (ent.pos[1] - prevY) / Math.max(0.001, dt);
+        const vz = (ent.pos[2] - prevZ) / Math.max(0.001, dt);
+        const speed = Math.hypot(vx, vy, vz);
+        targetBendX += Math.max(-0.14, Math.min(0.14, -vy * 0.022));
+        targetFlutter = Math.max(targetFlutter, Math.min(0.032, speed * 0.004));
+
+        // Damped spring physics for silky, crisp paper flex & rebound!
+        const stiffness = 85.0;
+        const damping = 10.5;
+        ent.bendXVel = (ent.bendXVel || 0) + ((targetBendX - (ent.bendX || 0)) * stiffness - (ent.bendXVel || 0) * damping) * dt;
+        ent.bendX = Math.max(-0.28, Math.min(0.28, (ent.bendX || 0) + ent.bendXVel * dt));
+        ent.bendZVel = (ent.bendZVel || 0) + ((targetBendZ - (ent.bendZ || 0)) * stiffness - (ent.bendZVel || 0) * damping) * dt;
+        ent.bendZ = Math.max(-0.24, Math.min(0.24, (ent.bendZ || 0) + ent.bendZVel * dt));
+        ent.twist = damp(ent.twist || 0, targetTwist, 9.5, dt);
+        ent.peel = damp(ent.peel || 0, targetPeel, 10.5, dt);
+        ent.flutter = damp(ent.flutter || 0, targetFlutter, 8.0, dt);
+        ent.flutterPhase = (ent.flutterPhase || 0) + dt * (9.5 + speed * 2.2);
+        if (ent.landSlap > 0) ent.landSlap = Math.max(0, ent.landSlap - dt * 3.8);
+
         ent.scale = damp(ent.scale, hoverScale, 8.0, dt);
       }
 
@@ -2514,7 +2734,7 @@
 
       // 1. Draw Living 3D Venue + Tabletop (no chairs, no fake chandelier)
       gl.useProgram(this.worldProg);
-      const { uVP, uModel, uCamPos: uCam, uTime, uVenue, uMode, uSkrewPulse, uActiveAngle: uActiveAng, uHasActive } = this.worldLoc.u;
+      const { uVP, uModel, uCamPos: uCam, uTime, uVenue, uMode, uSkrewPulse, uActiveAngle: uActiveAng, uHasActive, uUrgency } = this.worldLoc.u;
 
       gl.uniformMatrix4fv(uVP, false, this.vpMat);
       gl.uniform3fv(uCam, this.camEye);
@@ -2522,7 +2742,11 @@
       gl.uniform1f(uVenue, venueIdx);
 
       const st = this.gameState;
-      const skrewActive = st && st.skrewCallerId ? 1.0 : 0.0;
+      const skrewActive = st && (st.skrewCallerId || st.phase === 'MESAHARATY_CHALLENGE') ? 1.0 : 0.0;
+      const turnLeftMs = st && st.turnExpiresAt ? Math.max(0, st.turnExpiresAt - Date.now()) : 99999;
+      const urgency = st && ['TURN_START', 'DRAWN_DECISION', 'DRAWN_SWAP_REVEAL', 'ACTION_PENDING'].includes(st.phase) && turnLeftMs < 5500
+        ? Math.min(1.0, (5500 - turnLeftMs) / 5500)
+        : (st && st.phase === 'MESAHARATY_CHALLENGE' ? 0.85 : 0.0);
       let activeAngle = 0;
       let hasActive = 0;
       if (st && st.activePlayerId && !['INITIAL_PEEK', 'MULTIPLIER_VOTE', 'ROUND_END', 'MATCH_END'].includes(st.phase)) {
@@ -2538,6 +2762,7 @@
       gl.uniform1f(uSkrewPulse, skrewActive);
       gl.uniform1f(uActiveAng, activeAngle);
       gl.uniform1f(uHasActive, hasActive);
+      gl.uniform1f(uUrgency, urgency);
 
       let boundWorldMesh = null;
       const drawWorld = (mesh, mode, pos, rx, ry, rz, sx, sy, sz) => {
@@ -2737,12 +2962,15 @@
       gl.enable(gl.CULL_FACE);
 
       gl.useProgram(this.cardProg);
-      const { uVP: cVP, uModel: cModel, uCamPos: cCam, uTime: cTime, uHighlight: cHighlight, uUseTex: cUseTex, uSolidColor: cSolid, uTex: cTex } = this.cardLoc.u;
+      const { uVP: cVP, uModel: cModel, uCamPos: cCam, uTime: cTime, uHighlight: cHighlight, uUseTex: cUseTex, uFoil: cFoil, uSolidColor: cSolid, uTex: cTex, uFlex: cFlex, uFlutter: cFlutter } = this.cardLoc.u;
 
       gl.uniform1i(cTex, 0);
       gl.uniformMatrix4fv(cVP, false, this.vpMat);
       gl.uniform3fv(cCam, this.camEye);
       gl.uniform1f(cTime, this.time);
+      gl.uniform1f(cFoil, 0.0);
+      gl.uniform4f(cFlex, 0, 0, 0, 0);
+      gl.uniform2f(cFlutter, 0, 0);
 
       let boundCardMesh = null;
       let boundTex = null;
@@ -2779,23 +3007,29 @@
         }
       }
 
+      const FOIL_KEYS = new Set(['ramadan_cannon', 'ramadan_khoshaf', 'ramadan_mesaharaty', 'minus_1', 'red_skrew', 'screwdriver', 'ala_kefak']);
       for (const [id, ent] of this.entities) {
         Mat4.fromTRSTo(this._matTmp, ent.pos, ent.rotX, ent.rotY, ent.rotZ, ent.scale, ent.scale, ent.scale);
         gl.uniformMatrix4fv(cModel, false, this._matTmp);
+        gl.uniform4f(cFlex, ent.bendX || 0, ent.bendZ || 0, ent.twist || 0, ent.peel || 0);
+        gl.uniform2f(cFlutter, ent.flutter || 0, ent.flutterPhase || 0);
 
         let hi = ent.target.highlight || 0;
         if (this.hoveredId === id && ent.target.selectable) hi = Math.max(hi, 1);
         gl.uniform1f(cHighlight, hi);
+        const foilAmt = ent.card && FOIL_KEYS.has(ent.card.key) ? (ent.card.ramadan ? 1.0 : 0.65) : 0.0;
 
         const cosZ = Math.cos(ent.rotZ);
         if (ent.pos[1] > 0.05 || hi > 0) {
+          gl.uniform1f(cFoil, 0.0);
           gl.uniform1f(cUseTex, 0.0);
-          gl.uniform4f(cSolid, 0.93, 0.89, 0.82, 1.0);
+          gl.uniform4f(cSolid, 0.94, 0.90, 0.82, 1.0);
           bindCardMesh(this.cardSlab.edgeMesh);
           gl.drawElements(gl.TRIANGLES, this.cardSlab.edgeMesh.count, gl.UNSIGNED_SHORT, 0);
         }
 
         if (cosZ > -0.99) {
+          gl.uniform1f(cFoil, 0.14);
           gl.uniform1f(cUseTex, 1.0);
           gl.uniform4f(cSolid, 1, 1, 1, 1);
           bindCardTex(this.backTexture);
@@ -2804,6 +3038,7 @@
         }
 
         if (cosZ < 0.99 && ent.card) {
+          gl.uniform1f(cFoil, foilAmt);
           gl.uniform1f(cUseTex, 1.0);
           gl.uniform4f(cSolid, 1, 1, 1, 1);
           bindCardTex(this.getCardFaceTexture(ent.card));
@@ -2811,6 +3046,10 @@
           gl.drawElements(gl.TRIANGLES, this.cardSlab.faceMesh.count, gl.UNSIGNED_SHORT, 0);
         }
       }
+      // Reset paper deformation & foil before rendering solid props, cups, wall art, smoke & dust motes
+      gl.uniform4f(cFlex, 0, 0, 0, 0);
+      gl.uniform2f(cFlutter, 0, 0);
+      gl.uniform1f(cFoil, 0.0);
 
       // 4. Player Drink Cups + Ahwa Shisha Hose / Cigarette & Ashtray (Proportional Real-World Scale)
       this.cupHits = [];
@@ -3039,6 +3278,25 @@
           const mm = Mat4.fromTRS(sp.pos, -0.55, 0, p * 0.8, sp.size, sp.size, sp.size);
           gl.uniformMatrix4fv(cModel, false, mm);
           gl.uniform4f(cSolid, 0.93, 0.94, 0.97, alpha);
+          bindCardMesh(this.smokeSpriteMesh);
+          gl.drawElements(gl.TRIANGLES, this.smokeSpriteMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+
+      // Ambient floating dust motes illuminated inside the warm overhead lamp shaft
+      if (this.dustMotes && this.dustMotes.length > 0) {
+        gl.uniform1f(cHighlight, -3.0);
+        gl.uniform1f(cUseTex, 0.0);
+        const moteCol = venueIdx < 0.5 ? [1.0, 0.86, 0.52] : (venueIdx < 1.5 ? [0.76, 0.88, 1.0] : [1.0, 0.90, 0.68]);
+        for (const dm of this.dustMotes) {
+          const ang = dm.angle + this.time * dm.speed * 0.25;
+          const dx = Math.cos(ang) * dm.radius;
+          const dz = Math.sin(ang) * dm.radius;
+          const dy = dm.y + Math.sin(this.time * 0.6 + dm.bob) * 0.28;
+          const pulse = 0.65 + 0.35 * Math.sin(this.time * 1.4 + dm.bob);
+          const mm = Mat4.fromTRS([dx, dy, dz], -0.45, 0, 0, dm.size * 2.2, dm.size * 2.2, dm.size * 2.2);
+          gl.uniformMatrix4fv(cModel, false, mm);
+          gl.uniform4f(cSolid, moteCol[0], moteCol[1], moteCol[2], dm.alpha * pulse);
           bindCardMesh(this.smokeSpriteMesh);
           gl.drawElements(gl.TRIANGLES, this.smokeSpriteMesh.count, gl.UNSIGNED_SHORT, 0);
         }
