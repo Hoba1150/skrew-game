@@ -1190,9 +1190,32 @@
       this.lastFrameTs = performance.now();
       this.rafId = null;
 
+      this.quality = 'high';
+      this.qualityCfg = this.getQualityConfig('high');
+
       this.initRenderer();
       this.bindEvents();
       this.startLoop();
+    }
+
+    getQualityConfig(level) {
+      switch (level) {
+        case 'low':
+          return { dprCap: 1.0, deckLayersCap: 3, steam: false, dust: false, foil: false, flexScale: 0.0, smokeCount: 0.45 };
+        case 'normal':
+          return { dprCap: 1.35, deckLayersCap: 6, steam: true, dust: false, foil: false, flexScale: 0.75, smokeCount: 0.7 };
+        case 'ultra':
+          return { dprCap: 2.5, deckLayersCap: 14, steam: true, dust: true, foil: true, flexScale: 1.15, smokeCount: 1.35 };
+        case 'high':
+        default:
+          return { dprCap: 1.85, deckLayersCap: 10, steam: true, dust: true, foil: true, flexScale: 1.0, smokeCount: 1.0 };
+      }
+    }
+
+    setQuality(level) {
+      this.quality = ['low', 'normal', 'high', 'ultra'].includes(level) ? level : 'high';
+      this.qualityCfg = this.getQualityConfig(this.quality);
+      // Card texture resolution (1024x1024 + mipmaps + max anisotropy) intentionally stays MAX at all quality levels!
     }
 
     initRenderer() {
@@ -1270,8 +1293,8 @@
           this.wallFrameMesh = buildBoxMesh(gl, 1.08, 1.08, 0.12);
           this.artTextures = new Map();
 
-          // Ultra-thin flexible subdivided playing card mesh (feels like linen cardstock, not solid slab!)
-          this.cardSlab = buildRoundedCardSlabMesh(gl, 0.98, 1.42, 0.006, 0.088);
+          // Crisp 310gsm linen cardstock mesh (stiff playing card, rounded corners, thin ivory core edge)
+          this.cardSlab = buildRoundedCardSlabMesh(gl, 0.98, 1.42, 0.0115, 0.088);
           this.deckBlockMesh = buildBoxMesh(gl, 0.99, 1.0, 1.43);
           this.chairPedestalMesh = buildCylinderMesh(gl, 0.20, 0.42, 1.25, 10);
           this._matTmp = new Float32Array(16);
@@ -1835,6 +1858,7 @@
       const liftedPeekIds = [];
       players.forEach((p) => {
         p.cards.forEach((c, cIdx) => {
+          if (!c) return;
           const isTablePeek = state.tablePeek && state.tablePeek.items.some((it) => it.playerId === p.id && it.cardIndex === cIdx);
           const isInitPeek = p.id === youId && state.phase === 'INITIAL_PEEK' && !p.peekReady && !c.hidden;
           if (isTablePeek || isInitPeek) liftedPeekIds.push(c.id);
@@ -1866,6 +1890,7 @@
         }
 
         p.cards.forEach((c, cIdx) => {
+          if (!c) return; // Keep empty slot gap intact so remaining cards NEVER shift!
           const slot = this.getSlotWorldTransform(geom, cIdx, p.cards.length, isSelf);
           const id = c.id;
           activeIds.add(id);
@@ -1973,10 +1998,10 @@
         existing.target = target;
         if (target.card) existing.card = target.card;
       } else {
-        // Stable subtle paper memory curl unique per card so table cards look alive & organic
+        // Tiny cardstock curl unique per card (subtle, crisp — not floppy paper)
         let h = 0;
         for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-        const memCurl = ((Math.abs(h) % 11) - 5) * 0.0028;
+        const memCurl = ((Math.abs(h) % 9) - 4) * 0.0008;
         this.entities.set(id, {
           id,
           pos: [target.pos[0], target.pos[1], target.pos[2]],
@@ -2420,7 +2445,8 @@
         return; // Canvas not visible yet, skip frame
       }
       
-      const dpr = Math.min(1.85, window.devicePixelRatio || 1);
+      const qCfg = this.qualityCfg || this.getQualityConfig('high');
+      const dpr = Math.min(qCfg.dprCap, window.devicePixelRatio || 1);
       const cw = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
       const ch = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
       if (this.canvas.width !== cw || this.canvas.height !== ch) {
@@ -2476,8 +2502,8 @@
           // Trigger realistic paper slap bounce when card lands on felt or pile!
           const landed = this.entities.get(f.id);
           if (landed) {
-            landed.landSlap = 1.0;
-            landed.bendXVel -= 2.1;
+            landed.landSlap = 0.65;
+            landed.bendXVel -= 0.45 * (this.qualityCfg?.flexScale ?? 1.0);
             if (f.id.startsWith('__disc_')) {
               this.rings.push({ pos: [landed.pos[0], 0.015, landed.pos[2]], color: [0.95, 0.88, 0.72], age: 0, duration: 0.36, maxScale: 1.05 });
             }
@@ -2520,10 +2546,11 @@
         const prevX = ent.pos[0], prevY = ent.pos[1], prevZ = ent.pos[2];
         const prevRotZ = ent.rotZ;
 
-        let targetBendX = ent.memCurl || 0;
-        let targetBendZ = -(ent.memCurl || 0) * 0.6;
+        const flexScale = this.qualityCfg ? this.qualityCfg.flexScale : 1.0;
+        let targetBendX = (ent.memCurl || 0) * flexScale;
+        let targetBendZ = -(ent.memCurl || 0) * 0.4 * flexScale;
         let targetTwist = 0;
-        let targetPeel = isHovered ? 0.12 : 0;
+        let targetPeel = isHovered ? 0.032 * flexScale : 0;
         let targetFlutter = 0;
 
         const flight = activeFlights.get(id);
@@ -2541,60 +2568,59 @@
             const arc = sinArc * flight.arcHeight;
             ent.pos[1] = flight.from[1] + (t.pos[1] - flight.from[1]) * ease + arc;
             ent.rotY = t.rotY + sinArc * flight.spinY;
-            // Aerodynamic pitch & bank into motion curve so card glides like real playing card!
-            ent.rotX = damp(ent.rotX, t.rotX - sinArc * 0.34, 8.2, dt);
-            ent.rotZ = damp(ent.rotZ, t.rotZ, 6.8, dt);
+            // Crisp cardstock pitch & slight aerodynamic bow during snap flight
+            ent.rotX = damp(ent.rotX, t.rotX - sinArc * 0.24, 9.2, dt);
+            ent.rotZ = damp(ent.rotZ, t.rotZ, 7.6, dt);
 
-            targetBendX = -sinArc * 0.19;
-            targetBendZ = sinArc * 0.085;
-            targetTwist = Math.sin(p * Math.PI * 2) * 0.105 * (flight.spinY >= 0 ? 1 : -1);
-            targetFlutter = sinArc * 0.036;
+            targetBendX = -sinArc * 0.048 * flexScale;
+            targetBendZ = sinArc * 0.022 * flexScale;
+            targetTwist = Math.sin(p * Math.PI * 2) * 0.022 * flexScale * (flight.spinY >= 0 ? 1 : -1);
+            targetFlutter = sinArc * 0.0065 * flexScale;
           }
         } else {
-          ent.pos[0] = damp(ent.pos[0], t.pos[0], 6.4, dt);
-          ent.pos[2] = damp(ent.pos[2], t.pos[2], 6.4, dt);
-          ent.rotX = damp(ent.rotX, t.rotX + (isHovered ? 0.19 : 0), 7.2, dt);
-          ent.rotY = dampAngle(ent.rotY, t.rotY, 6.8, dt);
-          ent.rotZ = damp(ent.rotZ, t.rotZ, 5.8, dt);
+          ent.pos[0] = damp(ent.pos[0], t.pos[0], 7.0, dt);
+          ent.pos[2] = damp(ent.pos[2], t.pos[2], 7.0, dt);
+          ent.rotX = damp(ent.rotX, t.rotX + (isHovered ? 0.17 : 0), 7.8, dt);
+          ent.rotY = dampAngle(ent.rotY, t.rotY, 7.2, dt);
+          ent.rotZ = damp(ent.rotZ, t.rotZ, 6.4, dt);
 
-          const flipBump = Math.abs(Math.sin(ent.rotZ)) * 0.54;
-          const slapLift = (ent.landSlap || 0) * Math.sin((1 - (ent.landSlap || 0)) * Math.PI * 3.0) * 0.04;
-          ent.pos[1] = damp(ent.pos[1], t.pos[1] + hoverLift + flipBump, 6.6, dt) + Math.max(0, slapLift);
+          const flipBump = Math.abs(Math.sin(ent.rotZ)) * 0.50;
+          const slapLift = (ent.landSlap || 0) * Math.sin((1 - (ent.landSlap || 0)) * Math.PI * 2.5) * 0.018;
+          ent.pos[1] = damp(ent.pos[1], t.pos[1] + hoverLift + flipBump, 7.2, dt) + Math.max(0, slapLift);
 
-          // Card visibly arches mid-flip like flexible linen cardstock!
+          // Very subtle crisp bow on stiff laminated playing card mid-flip
           const flipFlex = Math.abs(Math.sin(ent.rotZ));
           const rotZSpeed = Math.abs(ent.rotZ - prevRotZ) / Math.max(0.001, dt);
           if (flipFlex > 0.06) {
-            targetBendZ += flipFlex * 0.16;
-            targetTwist += Math.sin(ent.rotZ) * 0.06;
-            targetFlutter += Math.min(0.025, rotZSpeed * 0.004);
+            targetBendZ += flipFlex * 0.038 * flexScale;
+            targetTwist += Math.sin(ent.rotZ) * 0.014 * flexScale;
+            targetFlutter += Math.min(0.005, rotZSpeed * 0.0008) * flexScale;
           }
           if (isHovered) {
-            targetBendX += 0.055;
-            targetTwist += Math.sin(this.time * 3.2) * 0.015;
+            targetBendX += 0.014 * flexScale;
           }
         }
 
-        // Velocity-driven air drag bend for all moving cards
+        // Subtle air-resistance bow proportional to speed (never floppy)
         const vx = (ent.pos[0] - prevX) / Math.max(0.001, dt);
         const vy = (ent.pos[1] - prevY) / Math.max(0.001, dt);
         const vz = (ent.pos[2] - prevZ) / Math.max(0.001, dt);
         const speed = Math.hypot(vx, vy, vz);
-        targetBendX += Math.max(-0.14, Math.min(0.14, -vy * 0.022));
-        targetFlutter = Math.max(targetFlutter, Math.min(0.032, speed * 0.004));
+        targetBendX += Math.max(-0.035, Math.min(0.035, -vy * 0.0055)) * flexScale;
+        targetFlutter = Math.max(targetFlutter, Math.min(0.006, speed * 0.0009) * flexScale);
 
-        // Damped spring physics for silky, crisp paper flex & rebound!
-        const stiffness = 85.0;
-        const damping = 10.5;
+        // Stiff snappy spring physics matching 310gsm playing cardstock
+        const stiffness = 240.0;
+        const damping = 26.0;
         ent.bendXVel = (ent.bendXVel || 0) + ((targetBendX - (ent.bendX || 0)) * stiffness - (ent.bendXVel || 0) * damping) * dt;
-        ent.bendX = Math.max(-0.28, Math.min(0.28, (ent.bendX || 0) + ent.bendXVel * dt));
+        ent.bendX = Math.max(-0.068, Math.min(0.068, (ent.bendX || 0) + ent.bendXVel * dt));
         ent.bendZVel = (ent.bendZVel || 0) + ((targetBendZ - (ent.bendZ || 0)) * stiffness - (ent.bendZVel || 0) * damping) * dt;
-        ent.bendZ = Math.max(-0.24, Math.min(0.24, (ent.bendZ || 0) + ent.bendZVel * dt));
-        ent.twist = damp(ent.twist || 0, targetTwist, 9.5, dt);
-        ent.peel = damp(ent.peel || 0, targetPeel, 10.5, dt);
-        ent.flutter = damp(ent.flutter || 0, targetFlutter, 8.0, dt);
-        ent.flutterPhase = (ent.flutterPhase || 0) + dt * (9.5 + speed * 2.2);
-        if (ent.landSlap > 0) ent.landSlap = Math.max(0, ent.landSlap - dt * 3.8);
+        ent.bendZ = Math.max(-0.055, Math.min(0.055, (ent.bendZ || 0) + ent.bendZVel * dt));
+        ent.twist = damp(ent.twist || 0, targetTwist, 16.0, dt);
+        ent.peel = damp(ent.peel || 0, targetPeel, 15.0, dt);
+        ent.flutter = damp(ent.flutter || 0, targetFlutter, 14.0, dt);
+        ent.flutterPhase = (ent.flutterPhase || 0) + dt * (11.0 + speed * 2.0);
+        if (ent.landSlap > 0) ent.landSlap = Math.max(0, ent.landSlap - dt * 5.2);
 
         ent.scale = damp(ent.scale, hoverScale, 8.0, dt);
       }
@@ -2899,7 +2925,7 @@
         gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
       };
       drawShadowAt(0, -2.22, 0, 0, 2.7, 2.7, 0.48);
-      if (venueIdx < 1.5) {
+      if (qCfg.steam && venueIdx < 1.5) {
         [-9.4, 9.4].forEach((tx, idx) => {
           const tz = idx === 0 ? -5.8 : -5.6;
           drawShadowAt(tx, -2.22, tz, 0, 2.2, 2.2, 0.40);
@@ -2989,8 +3015,9 @@
         }
       };
 
+      const qCfg = this.qualityCfg || this.getQualityConfig('high');
       if (st && st.deckCount > 1) {
-        const layers = Math.min(12, Math.max(2, Math.ceil(st.deckCount / 4)));
+        const layers = Math.min(qCfg.deckLayersCap, Math.max(2, Math.ceil(st.deckCount / 4)));
         const deckH = Math.min(0.32, Math.max(0.03, st.deckCount * 0.0065));
         const stepH = deckH / layers;
         gl.uniform1f(cHighlight, 0.0);
@@ -3017,7 +3044,7 @@
         let hi = ent.target.highlight || 0;
         if (this.hoveredId === id && ent.target.selectable) hi = Math.max(hi, 1);
         gl.uniform1f(cHighlight, hi);
-        const foilAmt = ent.card && FOIL_KEYS.has(ent.card.key) ? (ent.card.ramadan ? 1.0 : 0.65) : 0.0;
+        const foilAmt = qCfg.foil && ent.card && FOIL_KEYS.has(ent.card.key) ? (ent.card.ramadan ? 1.0 : 0.65) : 0.0;
 
         const cosZ = Math.cos(ent.rotZ);
         if (ent.pos[1] > 0.05 || hi > 0) {
@@ -3029,7 +3056,7 @@
         }
 
         if (cosZ > -0.99) {
-          gl.uniform1f(cFoil, 0.14);
+          gl.uniform1f(cFoil, qCfg.foil ? 0.14 : 0.0);
           gl.uniform1f(cUseTex, 1.0);
           gl.uniform4f(cSolid, 1, 1, 1, 1);
           bindCardTex(this.backTexture);
@@ -3242,7 +3269,7 @@
         gl.drawElements(gl.TRIANGLES, this.cardSlab.backMesh.count, gl.UNSIGNED_SHORT, 0);
       }
 
-      if (venueIdx < 1.5) {
+      if (qCfg.steam && venueIdx < 1.5) {
         gl.uniform1f(cHighlight, -1.0);
         for (const sm of this.steamMotes) {
           if (sm.kind === 'shisha' && venueIdx >= 0.5) continue;
@@ -3284,7 +3311,7 @@
       }
 
       // Ambient floating dust motes illuminated inside the warm overhead lamp shaft
-      if (this.dustMotes && this.dustMotes.length > 0) {
+      if (qCfg.dust && this.dustMotes && this.dustMotes.length > 0) {
         gl.uniform1f(cHighlight, -3.0);
         gl.uniform1f(cUseTex, 0.0);
         const moteCol = venueIdx < 0.5 ? [1.0, 0.86, 0.52] : (venueIdx < 1.5 ? [0.76, 0.88, 1.0] : [1.0, 0.90, 0.68]);

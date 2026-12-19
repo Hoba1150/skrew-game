@@ -119,6 +119,32 @@
     return copy;
   }
 
+  function countCards(player) {
+    return player && Array.isArray(player.cards) ? player.cards.filter(Boolean).length : 0;
+  }
+
+  function validCardAt(player, idx) {
+    return !!(player && Number.isInteger(idx) && idx >= 0 && idx < player.cards.length && player.cards[idx]);
+  }
+
+  function removeCardSlot(state, player, idx) {
+    const removed = player.cards[idx];
+    player.cards[idx] = null;
+    if (player.knownMap) delete player.knownMap[idx];
+    clearSlotInOppMaps(state, player.id, idx);
+    return removed;
+  }
+
+  function getLastRoundMultiplier(mode) {
+    if (mode === 'quad' || mode === 'blind_quad') return 4;
+    if (mode === 'double' || mode === 'blind_double') return 2;
+    return 1;
+  }
+
+  function isBlindLastRoundMode(mode) {
+    return mode === 'blind_double' || mode === 'blind_quad';
+  }
+
   function clone(obj) {
     return JSON.parse(JSON.stringify(obj));
   }
@@ -156,8 +182,8 @@
       pauseBankMs: Number(cfg.pauseBankMs) || 120000,
       voteDurationMs: Number(cfg.voteDurationMs) || 12000,
       mesaharatyDurationMs: Number(cfg.thiefCancelWindowMs !== undefined ? cfg.thiefCancelWindowMs : (cfg.mesaharatyDurationMs || 10000)),
-      // Rules settings from Skru 3D Complete Rules
-      lastRoundMode: ['normal', 'double', 'blind_double'].includes(cfg.lastRoundMode) ? cfg.lastRoundMode : 'blind_double',
+      // Rules settings (clean & unified)
+      lastRoundMode: ['normal', 'double', 'quad', 'blind_double', 'blind_quad'].includes(cfg.lastRoundMode) ? cfg.lastRoundMode : 'blind_double',
       enableKoozDouble: cfg.enableKoozDouble !== false,
       mesaharatyMode: cfg.mesaharatyMode === 'hard' ? 'hard' : 'free',
       mesaharatyPlacement: cfg.mesaharatyPlacement === 'random' ? 'random' : 'late60',
@@ -174,9 +200,7 @@
       ? ((cfg.initialStarterIndex % playersInput.length) + playersInput.length) % playersInput.length
       : Math.floor(Math.random() * playersInput.length);
 
-    const multiplierRound = Number.isInteger(cfg.multiplierRound)
-      ? cfg.multiplierRound
-      : 1 + Math.floor(Math.random() * totalRounds);
+    const multiplierRound = -1; // Random multiplier vote removed in favor of explicit last-round ×2 / ×4 setting
 
     const venueMenu = DRINK_MENU[venue] || DRINK_MENU.ahwa;
 
@@ -320,35 +344,12 @@
       state.roundStarterIndex = (state.roundStarterIndex + 1) % state.players.length;
     }
 
-    const isLastRound = state.round === state.settings.totalRounds;
+    const isLastRound = state.round === state.settings.totalRounds && !state.isTieBreaker;
     const hasKoozDouble = !!state.koozDoubleRequested;
     state.koozDoubleRequested = false;
 
-    if (state.round === state.multiplierRound && !state.isTieBreaker) {
-      state.roundMultiplier = hasKoozDouble ? 2 : 1;
-      state.phase = 'MULTIPLIER_VOTE';
-      const votes = {};
-      state.players.forEach((p) => {
-        if (p.isBot) {
-          votes[p.id] = Math.random() < 0.55 ? 2 : 4;
-        }
-      });
-      state.multiplierVote = {
-        votes,
-        expiresAt: Date.now() + state.settings.voteDurationMs
-      };
-      clearTurnTimer(state);
-      addLog(state, `🔥 جولة ${state.round} مضاعفة! صوّت على ×2 أو ×4`);
-      return;
-    }
-
-    if (isLastRound && (state.settings.lastRoundMode === 'double' || state.settings.lastRoundMode === 'blind_double')) {
-      state.roundMultiplier = 2;
-    } else if (hasKoozDouble) {
-      state.roundMultiplier = 2;
-    } else {
-      state.roundMultiplier = 1;
-    }
+    const lastMult = isLastRound ? getLastRoundMultiplier(state.settings.lastRoundMode) : 1;
+    state.roundMultiplier = lastMult > 1 ? lastMult : (hasKoozDouble ? 2 : 1);
     state.multiplierVote = null;
     beginRoundDeal(state);
   }
@@ -369,7 +370,7 @@
     let rawDeck = shuffle(Cards.buildDeck({ includeRamadan: state.settings.includeRamadan }));
     rawDeck = placeMesaharatyLate(rawDeck, state.settings.mesaharatyPlacement);
     const isLastRound = state.round === state.settings.totalRounds && !state.isTieBreaker;
-    const isRound5NoPeek = isLastRound && state.settings.lastRoundMode === 'blind_double';
+    const isRound5NoPeek = isLastRound && isBlindLastRoundMode(state.settings.lastRoundMode);
 
     state.players.forEach((p) => {
       p.cards = [];
@@ -480,7 +481,7 @@
   }
 
   function isBlindRoundActive(state) {
-    return !state.isTieBreaker && state.round === state.settings.totalRounds && state.settings.lastRoundMode === 'blind_double';
+    return !state.isTieBreaker && state.round === state.settings.totalRounds && isBlindLastRoundMode(state.settings.lastRoundMode);
   }
 
   function pickInitialCard(state, playerId, cardIndex) {
@@ -580,7 +581,7 @@
   }
 
   function checkEmptyHandEnd(state) {
-    const emptyPlayer = state.players.find((p) => p.cards.length === 0);
+    const emptyPlayer = state.players.find((p) => countCards(p) === 0);
     if (emptyPlayer) {
       addLog(state, `${emptyPlayer.name} خلّص ورقه!`);
       finishRound(state);
@@ -673,22 +674,25 @@
     const player = state.players.find((p) => p.id === playerId);
     if (!player) return { ok: false, error: 'لاعب غير موجود' };
     const idx = Number(cardIndex);
-    if (!Number.isInteger(idx) || idx < 0 || idx >= player.cards.length) {
+    if (!validCardAt(player, idx)) {
       return { ok: false, error: 'ورقة غير صالحة' };
     }
 
     const chosen = player.cards[idx];
     if (chosen.key === 'el_haramy') {
-      player.cards.splice(idx, 1);
-      rebuildMemoryAfterRemoval(player, idx);
+      removeCardSlot(state, player, idx);
       const thrown = { ...chosen };
       delete thrown.revealedToAll;
+      delete thrown.revealedUntil;
       state.discardPile.push(thrown);
       state.mesaharatyWindow = null;
       setFx(state, { type: 'MESAHARATY_CANCELLED', actorId: player.id, cardId: thrown.id });
-      addLog(state, `🥷 ${player.name} نزل (الحرامي) وألغى السكرو الإجباري!`);
       if (!checkEmptyHandEnd(state)) {
+        // Playing El Haramy cancels Mesaharaty outside normal turn flow:
+        // The player who cancels keeps normal turn progression (next turn starts cleanly in TURN_START with full draw/actions)
         advanceTurn(state);
+        const nextP = state.players[state.currentPlayerIndex];
+        addLog(state, `🥷 ${player.name} نزل (الحرامي) وألغى المسحراتي! اللعب مستمر — دور ${nextP ? nextP.name : ''}`);
       }
       return { ok: true, cancelled: true };
     }
@@ -715,8 +719,9 @@
     if (!active) return { ok: false };
 
     if (state.phase === 'DRAWN_DECISION') {
-      if (state.drawnFrom === 'discard' && active.cards.length > 0) {
-        executeSwapDrop(state, active, 0);
+      if (state.drawnFrom === 'discard' && countCards(active) > 0) {
+        const firstIdx = active.cards.findIndex(Boolean);
+        executeSwapDrop(state, active, firstIdx >= 0 ? firstIdx : 0);
         givePenaltyCard(state, active, 'انتهاء الوقت');
         return { ok: true };
       }
@@ -732,8 +737,8 @@
     }
 
     if (state.phase === 'DRAWN_SWAP_REVEAL') {
-      const idx = Number.isInteger(state.pendingSwapIndex) ? state.pendingSwapIndex : 0;
-      executeSwapDrop(state, active, idx);
+      const idx = validCardAt(active, state.pendingSwapIndex) ? state.pendingSwapIndex : active.cards.findIndex(Boolean);
+      if (idx >= 0) executeSwapDrop(state, active, idx);
       givePenaltyCard(state, active, 'انتهاء الوقت');
       return { ok: true };
     }
@@ -870,10 +875,11 @@
 
     state.players.forEach((p) => {
       p.cards.forEach((c) => {
+        if (!c) return;
         c.revealedToAll = true;
         delete c.revealedUntil;
       });
-      const raw = p.cards.reduce((sum, c) => sum + c.value, 0);
+      const raw = p.cards.reduce((sum, c) => sum + (c ? c.value : 0), 0);
       p.lastRoundRaw = raw;
       p.lastRoundApplied = raw;
     });
@@ -1234,7 +1240,7 @@
           return { ok: false, error: 'في الوضع الصعب: المسحراتي إجباري يتفعل فوراً ولا يُبدّل!' };
         }
         const idx = Number(action.cardIndex);
-        if (!Number.isInteger(idx) || idx < 0 || idx >= active.cards.length) {
+        if (!validCardAt(active, idx)) {
           return { ok: false, error: 'ورقة غير صحيحة' };
         }
         state.pendingSwapIndex = idx;
@@ -1273,7 +1279,7 @@
     if (state.phase === 'DRAWN_SWAP_REVEAL') {
       if (action.type === 'CONFIRM_SWAP_DROP') {
         const idx = state.pendingSwapIndex;
-        if (!Number.isInteger(idx) || idx < 0 || idx >= active.cards.length) {
+        if (!validCardAt(active, idx)) {
           return { ok: false, error: 'خطأ في التبديل' };
         }
         executeSwapDrop(state, active, idx);
@@ -1311,14 +1317,13 @@
           let holder = null;
           let thiefIdx = -1;
           for (const pl of state.players) {
-            const idx = pl.cards.findIndex((c) => c.key === 'el_haramy');
+            const idx = pl.cards.findIndex((c) => c && c.key === 'el_haramy');
             if (idx >= 0) { holder = pl; thiefIdx = idx; break; }
           }
           if (holder && thiefIdx >= 0) {
-            const [thrown] = holder.cards.splice(thiefIdx, 1);
-            rebuildMemoryAfterRemoval(holder, thiefIdx);
-            rebuildOppMapsAfterRemoval(state, holder.id, thiefIdx);
+            const thrown = removeCardSlot(state, holder, thiefIdx);
             delete thrown.revealedToAll;
+            delete thrown.revealedUntil;
             state.discardPile.push(thrown);
             setFx(state, { type: 'MESAHARATY_CANCELLED', actorId: holder.id, cardId: thrown.id });
             addLog(state, `🥷 تم إلغاء المسحراتي تلقائياً بالحرامي مع ${holder.name}!`);
@@ -1425,7 +1430,7 @@
 
       case 'PEEK_OWN': {
         const idx = Number(action.cardIndex);
-        if (!Number.isInteger(idx) || idx < 0 || idx >= actor.cards.length) {
+        if (!validCardAt(actor, idx)) {
           return { ok: false, error: 'اختر ورقة من ورقك' };
         }
         const card = actor.cards[idx];
@@ -1446,7 +1451,7 @@
       case 'PEEK_OTHER': {
         const target = state.players.find((p) => p.id === action.targetPlayerId && p.id !== actor.id);
         const idx = Number(action.cardIndex);
-        if (!target || !Number.isInteger(idx) || idx < 0 || idx >= target.cards.length) {
+        if (!target || !validCardAt(target, idx)) {
           return { ok: false, error: 'اختر ورقة خصم' };
         }
         const seen = target.cards[idx];
@@ -1470,10 +1475,10 @@
         const ownIdx = Number(action.ownIndex);
         const target = state.players.find((p) => p.id === action.targetPlayerId && p.id !== actor.id);
         const targetIdx = Number(action.targetIndex);
-        if (!Number.isInteger(ownIdx) || ownIdx < 0 || ownIdx >= actor.cards.length) {
+        if (!validCardAt(actor, ownIdx)) {
           return { ok: false, error: 'اختر ورقتك' };
         }
-        if (!target || !Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= target.cards.length) {
+        if (!target || !validCardAt(target, targetIdx)) {
           return { ok: false, error: 'اختر ورقة خصم' };
         }
         if (isSkrewProtectedTarget(state, target.id)) {
@@ -1493,17 +1498,16 @@
       case 'GIVE_CARD': {
         const ownIdx = Number(action.ownIndex);
         const target = state.players.find((p) => p.id === action.targetPlayerId && p.id !== actor.id);
-        if (!Number.isInteger(ownIdx) || ownIdx < 0 || ownIdx >= actor.cards.length || !target) {
+        if (!validCardAt(actor, ownIdx) || !target) {
           return { ok: false, error: 'اختر ورقة وخصم' };
         }
         if (isSkrewProtectedTarget(state, target.id)) {
           return { ok: false, error: 'ورق مُعلن السكرو محمي خلال الدور الأخير!' };
         }
-        const [given] = actor.cards.splice(ownIdx, 1);
+        const given = removeCardSlot(state, actor, ownIdx);
         delete given.revealedToAll;
+        delete given.revealedUntil;
         target.cards.push(makeCardSlot(given, false));
-        rebuildMemoryAfterRemoval(actor, ownIdx);
-        rebuildOppMapsAfterRemoval(state, actor.id, ownIdx);
         setFx(state, { type: 'GIVE_CARD', actorId: actor.id, targetId: target.id, cardId: given.id });
         addLog(state, `🎁 ${actor.name} أدّى ورقة لـ ${target.name}`);
         advanceTurn(state);
@@ -1515,7 +1519,7 @@
           const ownIdx = Number(action.ownIndex);
           const target = state.players.find((p) => p.id === action.targetPlayerId && p.id !== actor.id);
           const targetIdx = Number(action.targetIndex);
-          if (!Number.isInteger(ownIdx) || ownIdx < 0 || ownIdx >= actor.cards.length || !target || !Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= target.cards.length) {
+          if (!validCardAt(actor, ownIdx) || !target || !validCardAt(target, targetIdx)) {
             return { ok: false, error: 'اختر ورقتك وورقة خصم' };
           }
           if (isSkrewProtectedTarget(state, target.id)) {
@@ -1589,7 +1593,7 @@
         if (pa.step === 'SELECT') {
           const target = state.players.find((p) => p.id === action.targetPlayerId && p.id !== actor.id);
           const targetIdx = Number(action.targetIndex);
-          if (!target || !Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= target.cards.length) {
+          if (!target || !validCardAt(target, targetIdx)) {
             return { ok: false, error: 'اختر ورقة خصم' };
           }
           if (isSkrewProtectedTarget(state, target.id)) {
@@ -1621,7 +1625,7 @@
           const target = state.players.find((p) => p.id === pa.selections.targetId);
           if (action.doSwap && target) {
             const ownIdx = Number(action.ownIndex);
-            if (!Number.isInteger(ownIdx) || ownIdx < 0 || ownIdx >= actor.cards.length) {
+            if (!validCardAt(actor, ownIdx)) {
               return { ok: false, error: 'اختر ورقة من عندك' };
             }
             const aId = actor.cards[ownIdx]?.id;
@@ -1681,8 +1685,8 @@
         }
         if (pa.mode === 'OWN_2') {
           const ownIndices = Array.isArray(action.ownIndices) ? action.ownIndices.map(Number) : [];
-          const uniq = [...new Set(ownIndices)].filter((i) => Number.isInteger(i) && i >= 0 && i < actor.cards.length);
-          const needed = Math.min(2, actor.cards.length);
+          const uniq = [...new Set(ownIndices)].filter((i) => validCardAt(actor, i));
+          const needed = Math.min(2, countCards(actor));
           if (uniq.length < needed) {
             return { ok: false, error: `اختر ${needed} كروت مختلفة من ورقك` };
           }
@@ -1707,8 +1711,9 @@
         const opponents = state.players.filter((p) => p.id !== actor.id);
         const items = [];
         for (const opp of opponents) {
+          if (countCards(opp) === 0) continue;
           const idx = Number(selections[opp.id]);
-          if (!Number.isInteger(idx) || idx < 0 || idx >= opp.cards.length) {
+          if (!validCardAt(opp, idx)) {
             return { ok: false, error: `اختر ورقة من ${opp.name}` };
           }
           const cSeen = opp.cards[idx];
@@ -1732,17 +1737,15 @@
 
       case 'FREE_BASRA': {
         const ownIdx = Number(action.ownIndex);
-        if (!Number.isInteger(ownIdx) || ownIdx < 0 || ownIdx >= actor.cards.length) {
+        if (!validCardAt(actor, ownIdx)) {
           return { ok: false, error: 'اختر ورقة من ورقك' };
         }
         if (state.settings.thiefMode === 'active' && actor.cards[ownIdx].key === 'el_haramy') {
           return { ok: false, error: 'لا يمكن رمي كارت الحرامي بالبصرة في وضع الحرامي المفعّل!' };
         }
-        const [removed] = actor.cards.splice(ownIdx, 1);
+        const removed = removeCardSlot(state, actor, ownIdx);
         delete removed.revealedToAll;
         delete removed.revealedUntil;
-        rebuildMemoryAfterRemoval(actor, ownIdx);
-        rebuildOppMapsAfterRemoval(state, actor.id, ownIdx);
         state.discardPile.push(removed);
         openBasraWindow(state, removed, actor.id);
         setFx(state, { type: 'BASRA_HIT', actorId: actor.id, cardId: removed.id });
@@ -1759,6 +1762,7 @@
         }
         const expAt = state.settings.cannonDuration === '5s' ? Date.now() + 5000 : null;
         target.cards.forEach((c, idx) => {
+          if (!c) return;
           c.revealedToAll = true;
           if (expAt) c.revealedUntil = expAt;
           else delete c.revealedUntil;
@@ -1786,7 +1790,7 @@
           return { ok: false, error: 'اختر ورقة' };
         }
         const ownIdx = Number(action.ownIndex);
-        if (!Number.isInteger(ownIdx) || ownIdx < 0 || ownIdx >= actor.cards.length) {
+        if (!validCardAt(actor, ownIdx)) {
           return { ok: false, error: 'اختر ورقة للتبديل' };
         }
         const chosenCard = pa.options[optIdx];
@@ -1881,17 +1885,16 @@
     }
 
     const idx = Number(cardIndex);
-    if (!Number.isInteger(idx) || idx < 0 || idx >= player.cards.length) {
+    if (!validCardAt(player, idx)) {
       return { ok: false, error: 'ورقة غير صالحة' };
     }
 
     const chosen = player.cards[idx];
     if (chosen.key === state.basraWindow.cardKey) {
-      player.cards.splice(idx, 1);
-      rebuildMemoryAfterRemoval(player, idx);
-      rebuildOppMapsAfterRemoval(state, player.id, idx);
+      removeCardSlot(state, player, idx);
       const thrown = { ...chosen };
       delete thrown.revealedToAll;
+      delete thrown.revealedUntil;
       state.discardPile.push(thrown);
       state.basraWindow.resolved = true;
       setFx(state, { type: 'BASRA_HIT', actorId: player.id, cardId: thrown.id });
@@ -1912,6 +1915,7 @@
     let fallbackVal = -999;
 
     for (let i = 0; i < bot.cards.length; i++) {
+      if (!bot.cards[i]) continue;
       const mem = bot.knownMap[i];
       if (!mem) {
         if (unknownIdx === -1) unknownIdx = i;
@@ -1946,6 +1950,7 @@
 
     for (let i = 0; i < opp.cards.length; i++) {
       const c = opp.cards[i];
+      if (!c) continue;
       const known = c.revealedToAll ? c : oppMap[`${opp.id}:${i}`];
       if (known) {
         est += known.value;
@@ -1965,6 +1970,7 @@
   function estimateBotHandScore(bot) {
     let total = 0;
     for (let i = 0; i < bot.cards.length; i++) {
+      if (!bot.cards[i]) continue;
       total += bot.knownMap[i] ? bot.knownMap[i].value : 6;
     }
     return total;
@@ -1975,9 +1981,9 @@
     const bot = state.players.find((p) => p.id === botId);
     if (!bot || !bot.isBot) return null;
 
-    // During Mesaharaty 10s challenge, any bot holding الحرامي drops it to cancel Forced Skrew!
+    // During Mesaharaty challenge, any bot holding الحرامي drops it to cancel Forced Skrew!
     if (state.phase === 'MESAHARATY_CHALLENGE') {
-      const thiefIdx = bot.cards.findIndex((c) => c.key === 'el_haramy');
+      const thiefIdx = bot.cards.findIndex((c) => c && c.key === 'el_haramy');
       if (thiefIdx >= 0) {
         return { type: 'COUNTER_MESAHARATY_THIEF', cardIndex: thiefIdx };
       }
@@ -1991,12 +1997,12 @@
     const oppStats = opponents.map((opp) => ({
       opp,
       ...estimateOpponentHand(bot, opp, state.turnCount, state.players.length)
-    })).sort((a, b) => (a.opp.cards.length - b.opp.cards.length) || (a.est - b.est));
+    })).sort((a, b) => (countCards(a.opp) - countCards(b.opp)) || (a.est - b.est));
     const dangerOpp = oppStats[0];
 
     // 1. Active-player-only Basra check (always shed matching card to shrink hand!)
     if (state.phase === 'TURN_START' && state.basraWindow && !state.basraWindow.resolved && state.basraWindow.discardedBy !== bot.id) {
-      const matchEntry = Object.entries(bot.knownMap).find(([, mem]) => mem.key === state.basraWindow.cardKey);
+      const matchEntry = Object.entries(bot.knownMap).find(([k, mem]) => bot.cards[Number(k)] && mem.key === state.basraWindow.cardKey);
       const chance = bot.difficulty === 'easy' ? 0.65 : 0.96;
       if (matchEntry && Math.random() < chance) {
         return { type: 'ATTEMPT_BASRA', cardIndex: Number(matchEntry[0]) };
@@ -2005,12 +2011,12 @@
 
     // 2. TURN_START: Cunning Skrew decision (ONLY when score <= 2) OR tactical draw
     if (state.phase === 'TURN_START') {
-      const knownIndices = Object.keys(bot.knownMap).map(Number);
+      const knownIndices = Object.keys(bot.knownMap).map(Number).filter((i) => !!bot.cards[i]);
       const knownCount = knownIndices.length;
-      const allKnown = knownCount >= bot.cards.length;
+      const allKnown = knownCount >= countCards(bot);
       const exactKnownSum = knownIndices.reduce((s, i) => s + (bot.knownMap[i]?.value || 0), 0);
       const minOppEst = oppStats.length > 0 ? Math.min(...oppStats.map((o) => o.est)) : 99;
-      const someoneAboutToEmpty = oppStats.some((o) => o.opp.cards.length <= 1);
+      const someoneAboutToEmpty = oppStats.some((o) => countCards(o.opp) <= 1);
       const safeMargin = bot.difficulty === 'hard' ? 2.5 : (bot.difficulty === 'medium' ? 1.5 : 0.5);
 
       const canCallConfidentSkrew = (
@@ -2041,7 +2047,7 @@
       const card = state.drawnCard;
       const worstIdx = findWorstKnownOrRandomIndex(bot);
       const worstVal = bot.knownMap[worstIdx] ? bot.knownMap[worstIdx].value : 6.2;
-      const firstUnknown = bot.cards.findIndex((_, i) => !bot.knownMap[i]);
+      const firstUnknown = bot.cards.findIndex((c, i) => c && !bot.knownMap[i]);
 
       if (state.drawnFrom === 'discard') {
         return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
@@ -2055,7 +2061,7 @@
         }
         if (card.ability === 'FORCED_SKREW') {
           if (state.settings.mesaharatyMode === 'hard') return { type: 'DISCARD_DRAWN' };
-          const allKnown = Object.keys(bot.knownMap).length >= bot.cards.length;
+          const allKnown = Object.keys(bot.knownMap).filter((k) => bot.cards[Number(k)]).length >= countCards(bot);
           const myEst = allKnown ? Object.values(bot.knownMap).reduce((s, m) => s + m.value, 0) : estimateBotHandScore(bot);
           if (myEst <= 2) return { type: 'DISCARD_DRAWN' };
           return { type: 'SWAP_HAND_CARD', cardIndex: worstIdx };
@@ -2085,7 +2091,7 @@
       const pa = state.pendingAction;
       const worstOwnIdx = findWorstKnownOrRandomIndex(bot);
       const worstOwnVal = bot.knownMap[worstOwnIdx] ? bot.knownMap[worstOwnIdx].value : 6.5;
-      const hasUnknownOwn = bot.cards.some((_, i) => !bot.knownMap[i]);
+      const hasUnknownOwn = bot.cards.some((c, i) => c && !bot.knownMap[i]);
 
       const targetableOpps = oppStats.filter((o) => !isSkrewProtectedTarget(state, o.opp.id));
       const safeOpps = targetableOpps.length > 0 ? targetableOpps : oppStats;
@@ -2096,7 +2102,8 @@
         const knownLow = safeOpps.find((o) => o.lowestKnownIdx >= 0 && o.lowestKnownVal <= 3);
         if (knownLow) return { playerId: knownLow.opp.id, cardIndex: knownLow.lowestKnownIdx };
         const pool = safeOpps.find((o) => o.firstUnknownIdx >= 0) || safeDanger;
-        const cIdx = pool.firstUnknownIdx >= 0 ? pool.firstUnknownIdx : Math.floor(Math.random() * pool.opp.cards.length);
+        const firstActive = pool.opp.cards.findIndex(Boolean);
+        const cIdx = pool.firstUnknownIdx >= 0 ? pool.firstUnknownIdx : (firstActive >= 0 ? firstActive : 0);
         return { playerId: pool.opp.id, cardIndex: cIdx };
       };
 
@@ -2104,7 +2111,8 @@
         const knownLow = safeOpps.find((o) => o.lowestKnownIdx >= 0 && o.lowestKnownVal < worstOwnVal);
         if (knownLow) return { playerId: knownLow.opp.id, cardIndex: knownLow.lowestKnownIdx };
         const pool = safeOpps.find((o) => o.firstUnknownIdx >= 0) || safeDanger;
-        const cIdx = pool.firstUnknownIdx >= 0 ? pool.firstUnknownIdx : 0;
+        const firstActive = pool.opp.cards.findIndex(Boolean);
+        const cIdx = pool.firstUnknownIdx >= 0 ? pool.firstUnknownIdx : (firstActive >= 0 ? firstActive : 0);
         return { playerId: pool.opp.id, cardIndex: cIdx };
       };
 
@@ -2112,7 +2120,7 @@
         case 'WILD_ACTION': {
           const avail = Array.isArray(pa.availableAbilities) ? pa.availableAbilities : [];
           const pick = (ab) => (avail.includes(ab) ? ab : null);
-          if (worstOwnVal >= 10 && dangerOpp && dangerOpp.opp.cards.length <= 2 && pick('GIVE_CARD')) {
+          if (worstOwnVal >= 10 && dangerOpp && countCards(dangerOpp.opp) <= 2 && pick('GIVE_CARD')) {
             return { type: 'ACTION_SELECT', ability: 'GIVE_CARD' };
           }
           if (worstOwnVal >= 8 && pick('FREE_BASRA')) {
@@ -2133,13 +2141,14 @@
           return { type: 'ACTION_SELECT', ability: avail[0] };
         }
         case 'PEEK_OWN': {
-          let unkIdx = bot.cards.findIndex((_, i) => !bot.knownMap[i]);
-          if (unkIdx === -1) unkIdx = 0;
-          return { type: 'ACTION_SELECT', cardIndex: unkIdx };
+          let unkIdx = bot.cards.findIndex((c, i) => c && !bot.knownMap[i]);
+          if (unkIdx === -1) unkIdx = bot.cards.findIndex(Boolean);
+          return { type: 'ACTION_SELECT', cardIndex: Math.max(0, unkIdx) };
         }
         case 'PEEK_OTHER': {
           const pool = oppStats.find((o) => o.firstUnknownIdx >= 0) || dangerOpp;
-          const idx = pool.firstUnknownIdx >= 0 ? pool.firstUnknownIdx : 0;
+          const fa = pool.opp.cards.findIndex(Boolean);
+          const idx = pool.firstUnknownIdx >= 0 ? pool.firstUnknownIdx : Math.max(0, fa);
           return { type: 'ACTION_SELECT', targetPlayerId: pool.opp.id, cardIndex: idx };
         }
         case 'BLIND_SWAP': {
@@ -2161,28 +2170,31 @@
         }
         case 'PEEK_ALL': {
           if (pa.step === 'MODE') {
-            const unknownOwn = bot.cards.map((_, i) => i).filter((i) => !bot.knownMap[i]);
+            const unknownOwn = bot.cards.map((c, i) => (c ? i : -1)).filter((i) => i >= 0 && !bot.knownMap[i]);
             if (unknownOwn.length >= 2 || safeOpps.length === 0) {
               return { type: 'ACTION_SELECT', mode: 'OWN_2' };
             }
             return { type: 'ACTION_SELECT', mode: 'ALL_OPP' };
           }
           if (pa.mode === 'OWN_2') {
-            const unk = bot.cards.map((_, i) => i).filter((i) => !bot.knownMap[i]);
-            const picks = unk.concat(bot.cards.map((_, i) => i)).filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 2);
+            const allActive = bot.cards.map((c, i) => (c ? i : -1)).filter((i) => i >= 0);
+            const unk = allActive.filter((i) => !bot.knownMap[i]);
+            const picks = unk.concat(allActive).filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 2);
             return { type: 'ACTION_SELECT', ownIndices: picks };
           }
           const selections = {};
           oppStats.forEach((o) => {
-            selections[o.opp.id] = o.firstUnknownIdx >= 0 ? o.firstUnknownIdx : 0;
+            const fa = o.opp.cards.findIndex(Boolean);
+            selections[o.opp.id] = o.firstUnknownIdx >= 0 ? o.firstUnknownIdx : Math.max(0, fa);
           });
           return { type: 'ACTION_SELECT', selections };
         }
         case 'FREE_BASRA': {
           let idx = worstOwnIdx;
+          if (!validCardAt(bot, idx)) idx = bot.cards.findIndex(Boolean);
           if (state.settings.thiefMode === 'active' && bot.cards[idx]?.key === 'el_haramy') {
-            idx = bot.cards.findIndex((c) => c.key !== 'el_haramy');
-            if (idx < 0) idx = 0;
+            idx = bot.cards.findIndex((c) => c && c.key !== 'el_haramy');
+            if (idx < 0) idx = Math.max(0, bot.cards.findIndex(Boolean));
           }
           return { type: 'ACTION_SELECT', ownIndex: idx };
         }
@@ -2215,7 +2227,7 @@
     // Auto-expire temporary Cannon 5s reveals cleanly
     state.players.forEach((p) => {
       p.cards.forEach((c) => {
-        if (c.revealedUntil && now > c.revealedUntil) {
+        if (c && c.revealedUntil && now > c.revealedUntil) {
           c.revealedToAll = false;
           delete c.revealedUntil;
         }
@@ -2316,6 +2328,7 @@
           smokeKind: p.smokeKind || null,
           smokePuffs: typeof p.smokePuffs === 'number' ? p.smokePuffs : 0,
           cards: p.cards.map((c, idx) => {
+            if (!c) return null;
             const peekedByTable = activePeek && activePeek.items.some((it) => it.playerId === p.id && it.cardIndex === idx);
             const peekedInitially = canInitialPeek && p.initialPeekIndices.includes(idx);
             const swapRevealed = isSwapRevealSelf && idx === state.pendingSwapIndex;

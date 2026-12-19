@@ -180,28 +180,24 @@ function testFiveRoundsVoteRotationAndPauseBank() {
   assert.equal(state.players[0].lastRoundApplied, 0, 'Lowest scorer gets 0');
   assert.equal(state.players[1].lastRoundApplied, 6);
 
-  // Round 2: Multiplier Vote + Starter Rotation (1 -> 2)
+  // Round 2: No multiplier vote anymore; Starter Rotation (1 -> 2)
   Engine.applyAction(state, 'p1', { type: 'NEXT_ROUND' });
   assert.equal(state.round, 2);
-  assert.equal(state.phase, 'MULTIPLIER_VOTE');
-  Engine.applyAction(state, 'p1', { type: 'CAST_MULTIPLIER_VOTE', value: 4 });
-  Engine.applyAction(state, 'p2', { type: 'CAST_MULTIPLIER_VOTE', value: 4 });
-  Engine.applyAction(state, 'p3', { type: 'CAST_MULTIPLIER_VOTE', value: 2 });
-  assert.equal(state.phase, 'INITIAL_PEEK');
-  assert.equal(state.roundMultiplier, 4);
+  assert.equal(state.phase, 'INITIAL_PEEK', 'Random multiplier vote must be removed');
+  assert.equal(state.roundMultiplier, 1);
   assert.equal(state.currentPlayerIndex, 2, 'Round 2 must rotate starter from 1 to 2');
 
   Engine.forceStartAfterPeek(state);
   state.currentPlayerIndex = 0;
   state.phase = 'TURN_START';
-  state.players[0].cards = [{ ...n1 }]; // lowest raw = 1 -> 0 points (not multiplied!)
-  state.players[1].cards = [{ ...n6 }]; // 6 * 4 = 24
-  state.players[2].cards = [{ ...n6 }]; // 6 * 4 = 24
+  state.players[0].cards = [{ ...n1 }]; // lowest raw = 1 -> 0 points
+  state.players[1].cards = [{ ...n6 }]; // 6
+  state.players[2].cards = [{ ...n6 }]; // 6
   state.discardPile.push({ ...n1 });
   state.basraWindow = { cardKey: 'n1', cardTitle: '1', discardedBy: 'p2', resolved: false, openedAt: Date.now() };
   Engine.applyAction(state, 'p1', { type: 'ATTEMPT_BASRA', cardIndex: 0 });
-  assert.equal(state.players[0].lastRoundApplied, 0, 'Round winner must stay 0 even on x4 round');
-  assert.equal(state.players[1].lastRoundApplied, 24);
+  assert.equal(state.players[0].lastRoundApplied, 0, 'Round winner must stay 0');
+  assert.equal(state.players[1].lastRoundApplied, 6);
 
   // Advance to Round 4 -> NO PAUSE ALLOWED
   Engine.applyAction(state, 'p1', { type: 'NEXT_ROUND' }); // R3
@@ -276,11 +272,14 @@ function testBasraMatchAndPenalty() {
   assert.equal(state.players[1].cards.length, 5);
   assert.equal(state.basraWindow.resolved, false);
 
-  // Matching Basra on active player (P2) drops card cleanly
+  // Matching Basra on active player (P2) removes card from slot 0 WITHOUT shifting slot 1!
+  const cardAt1Id = state.players[1].cards[1].id;
   const rightRes = Engine.applyAction(state, 'p2', { type: 'ATTEMPT_BASRA', cardIndex: 0 });
   assert.equal(rightRes.ok, true);
   assert.equal(rightRes.matched, true);
-  assert.equal(state.players[1].cards.length, 4);
+  assert.equal(state.players[1].cards[0], null, 'Emptied Basra slot must stay null so positions remain fixed');
+  assert.equal(state.players[1].cards[1].id, cardAt1Id, 'Card in slot 1 must NEVER shift to slot 0');
+  assert.equal(state.players[1].cards.filter(Boolean).length, 4);
   assert.equal(state.basraWindow.resolved, true);
 }
 
@@ -514,13 +513,14 @@ function testMesaharatyThiefCounterAndDrinkMenu() {
   assert.equal(state.players[1].cards.length, 3);
   assert.equal(state.phase, 'MESAHARATY_CHALLENGE');
 
-  // Playing El Haramy removes it from P2's hand and cancels Forced Skrew
+  // Playing El Haramy leaves slot 1 empty (fixed positions!) and cancels Forced Skrew
   const goodCounter = Engine.applyAction(state, 'p2', { type: 'COUNTER_MESAHARATY_THIEF', cardIndex: 1 });
   assert.equal(goodCounter.cancelled, true);
-  assert.equal(state.players[1].cards.length, 2);
+  assert.equal(state.players[1].cards[1], null, 'El Haramy slot stays null so other cards do not shift');
+  assert.equal(state.players[1].cards.filter(Boolean).length, 2);
   assert.equal(state.skrewCallerIndex, null, 'Forced Skrew must be cancelled');
   assert.equal(state.phase, 'TURN_START');
-  assert.equal(state.currentPlayerIndex, 1);
+  assert.equal(state.currentPlayerIndex, 1, 'Player continues normal turn flow');
 }
 
 function testBotSimulationFullRound() {
@@ -780,7 +780,19 @@ function testCompleteRulesFromSpec() {
   auto.phase = 'DRAWN_DECISION';
   Engine.applyAction(auto, 'p1', { type: 'DISCARD_DRAWN' });
   assert.equal(auto.phase, 'TURN_START', 'Auto thief cancel keeps round alive');
-  assert.equal(auto.players[1].cards.length, 1, 'Thief removed from holder hand');
+  assert.equal(auto.players[1].cards.filter(Boolean).length, 1, 'Thief removed from holder hand (fixed slot)');
+
+  // 3b. Last round mode: blind_quad (no initial peek + x4)
+  const bq = Engine.createGame({
+    players: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }],
+    totalRounds: 3,
+    lastRoundMode: 'blind_quad',
+    initialStarterIndex: 0
+  });
+  bq.round = 2;
+  Engine.startNextRound(bq);
+  assert.equal(bq.phase, 'TURN_START', 'blind_quad must skip initial peek');
+  assert.equal(bq.roundMultiplier, 4, 'blind_quad must multiply final round by x4');
 
   // 4. Ala Kefak fallback when discard has no action cards yet -> PEEK_OWN / PEEK_OTHER
   const ak = Engine.createGame({

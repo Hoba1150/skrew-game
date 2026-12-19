@@ -515,7 +515,7 @@ function pickRoomSettings(msg) {
     venue: msg.venue || 'ahwa',
     totalRounds: Number(msg.totalRounds) === 3 ? 3 : 5,
     botCount: Math.max(0, Math.min(5, Number(msg.botCount) || 0)),
-    lastRoundMode: ['normal', 'double', 'blind_double'].includes(msg.lastRoundMode) ? msg.lastRoundMode : 'blind_double',
+    lastRoundMode: ['normal', 'double', 'quad', 'blind_double', 'blind_quad'].includes(msg.lastRoundMode) ? msg.lastRoundMode : 'blind_double',
     enableKoozDouble: msg.enableKoozDouble !== false,
     mesaharatyMode: msg.mesaharatyMode === 'hard' ? 'hard' : 'free',
     mesaharatyPlacement: msg.mesaharatyPlacement === 'random' ? 'random' : 'late60',

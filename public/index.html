@@ -22,6 +22,12 @@
           <span>SKREW • سكرو</span>
         </div>
         <div class="row-btns">
+          <select id="home-gfx-quality" class="btn btn-ghost btn-sm gfx-select" title="جودة الجرافيك (دقة الكروت عالية دائماً)">
+            <option value="low">جرافيك: ضعيف</option>
+            <option value="normal">جرافيك: عادي</option>
+            <option value="high" selected>جرافيك: قوي</option>
+            <option value="ultra">جرافيك: خارق</option>
+          </select>
           <button id="btn-open-rules" class="btn btn-ghost btn-sm">📖 الكروت والقوانين (64)</button>
           <button id="btn-home-mute" class="btn btn-ghost btn-icon" title="الصوت">🔊</button>
           <button id="btn-install-pwa" class="btn btn-gold btn-sm hidden">📲 تثبيت التطبيق</button>
@@ -39,7 +45,7 @@
             <span>🫖 قهوة بلدي / كافيه / غرفة</span>
             <span>⏱️ 5ث حفظ / 30ث دور</span>
             <span>⏸ بنك 120ث إيقاف (أونلاين)</span>
-            <span>🎲 جولة تصويت ×2 / ×4</span>
+            <span>🔥 الجولة الأخيرة ×2 / ×4</span>
           </div>
         </div>
       </div>
@@ -100,10 +106,10 @@
           </label>
 
           <details class="settings-drawer">
-            <summary>⚙️ إعدادات القوانين (النسخة الرمضانية الكاملة)</summary>
+            <summary>⚙️ إعدادات القوانين</summary>
             <div class="settings-grid">
               <div class="field">
-                <label for="off-rounds">عدد الجولات</label>
+                <label for="off-rounds">الجولات</label>
                 <select id="off-rounds">
                   <option value="3">3 جولات</option>
                   <option value="5" selected>5 جولات</option>
@@ -112,82 +118,40 @@
               <div class="field">
                 <label for="off-last-round">الجولة الأخيرة</label>
                 <select id="off-last-round">
-                  <option value="normal">عادية</option>
-                  <option value="double">دبل (×2)</option>
-                  <option value="blind_double" selected>دبل عمياني (×2 بدون كشف)</option>
+                  <option value="normal">عادية (×1)</option>
+                  <option value="double">عادي ×2</option>
+                  <option value="quad">عادي ×4</option>
+                  <option value="blind_double" selected>عمياني ×2</option>
+                  <option value="blind_quad">عمياني ×4</option>
                 </select>
               </div>
               <div class="field">
-                <label for="off-mesaharaty-mode">وضع المسحراتي</label>
+                <label for="off-mesaharaty-mode">المسحراتي</label>
                 <select id="off-mesaharaty-mode">
-                  <option value="free" selected>حر (سكرو عادي + المسحراتي)</option>
-                  <option value="hard">صعب (المسحراتي فقط وإجباري)</option>
+                  <option value="free" selected>حر (عادي + مسحراتي)</option>
+                  <option value="hard">صعب (مسحراتي فقط)</option>
                 </select>
               </div>
               <div class="field">
-                <label for="off-mesaharaty-place">موضع المسحراتي</label>
-                <select id="off-mesaharaty-place">
-                  <option value="late60" selected>آخر 60% من الكومة</option>
-                  <option value="random">عشوائي بالكامل</option>
+                <label for="off-thief-option">كارت الحرامي</label>
+                <select id="off-thief-option">
+                  <option value="disabled" selected>مقفل (قيمة 10)</option>
+                  <option value="cancel">يُبطل المسحراتي</option>
+                  <option value="active">مفعّل (سرقة)</option>
                 </select>
               </div>
               <div class="field">
-                <label for="off-thief-mode">كارت الحرامي</label>
-                <select id="off-thief-mode">
-                  <option value="disabled" selected>معطّل / متسلسل (10 فقط - رمضان)</option>
-                  <option value="active">مفعّل (قدرة الحرامي)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="off-thief-window">مهلة إلغاء المسحراتي</label>
-                <select id="off-thief-window">
-                  <option value="0">فحص فوري تلقائي</option>
-                  <option value="5000">5 ثوانٍ</option>
-                  <option value="10000" selected>10 ثوانٍ</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="off-cannon-dur">مدة كشف المدفع</label>
-                <select id="off-cannon-dur">
-                  <option value="permanent" selected>حتى التبديل / نهاية الجولة</option>
-                  <option value="5s">5 ثوانٍ ثم يُقلب</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="off-tie-rule">قاعدة التعادل للسكرو</label>
-                <select id="off-tie-rule">
-                  <option value="friendly" selected>المتعادلون 0</option>
-                  <option value="strict">المُعلن يخسر ويدبّل</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="off-basra-mode">وضع البصرة</label>
+                <label for="off-basra-mode">البصرة</label>
                 <select id="off-basra-mode">
                   <option value="active_turn" selected>في دورك فقط</option>
                   <option value="anytime">الكل بسرعة</option>
                 </select>
               </div>
-              <div class="field">
-                <label for="off-turn-ms">وقت الدور</label>
-                <select id="off-turn-ms">
-                  <option value="15000">15 ثانية</option>
-                  <option value="20000">20 ثانية</option>
-                  <option value="30000" selected>30 ثانية</option>
-                </select>
-              </div>
             </div>
-            <label class="toggle-row">
-              <span>الحرامي يُبطل المسحراتي</span>
-              <input id="off-thief-cancel" type="checkbox" />
-            </label>
-            <label class="toggle-row">
-              <span>دبل الكوز (صاحب المركز الأخير)</span>
-              <input id="off-kooz-double" type="checkbox" checked />
-            </label>
-            <label class="toggle-row">
-              <span>حماية ورق مُعلن السكرو بالدور الأخير</span>
-              <input id="off-protect-skrew" type="checkbox" checked />
-            </label>
+            <div class="settings-toggles">
+              <label class="pill-check"><input id="off-kooz-double" type="checkbox" checked /><span>دبل الكوز</span></label>
+              <label class="pill-check"><input id="off-protect-skrew" type="checkbox" checked /><span>حماية مُعلن السكرو</span></label>
+            </div>
           </details>
 
           <button id="btn-start-offline" class="btn btn-gold btn-full btn-lg">اجلس على الترابيزة ▶</button>
@@ -297,54 +261,42 @@
               </select>
             </div>
             <div class="field">
-              <label for="on-last-round">الأخيرة</label>
+              <label for="on-last-round">الجولة الأخيرة</label>
               <select id="on-last-round">
-                <option value="normal">عادية</option>
-                <option value="double">دبل ×2</option>
-                <option value="blind_double" selected>عمياني دبل ×2</option>
+                <option value="normal">عادية (×1)</option>
+                <option value="double">عادي ×2</option>
+                <option value="quad">عادي ×4</option>
+                <option value="blind_double" selected>عمياني ×2</option>
+                <option value="blind_quad">عمياني ×4</option>
               </select>
             </div>
             <div class="field">
               <label for="on-mesaharaty-mode">المسحراتي</label>
               <select id="on-mesaharaty-mode">
-                <option value="free" selected>حر</option>
-                <option value="hard">صعب (إجباري)</option>
+                <option value="free" selected>حر (عادي + مسحراتي)</option>
+                <option value="hard">صعب (مسحراتي فقط)</option>
               </select>
             </div>
             <div class="field">
-              <label for="on-thief-mode">الحرامي</label>
-              <select id="on-thief-mode">
-                <option value="disabled" selected>معطّل (رمضان)</option>
-                <option value="active">مفعّل</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="on-tie-rule">التعادل</label>
-              <select id="on-tie-rule">
-                <option value="friendly" selected>المتعادلون 0</option>
-                <option value="strict">المُعلن يدبّل</option>
+              <label for="on-thief-option">كارت الحرامي</label>
+              <select id="on-thief-option">
+                <option value="disabled" selected>مقفل (قيمة 10)</option>
+                <option value="cancel">يُبطل المسحراتي</option>
+                <option value="active">مفعّل (سرقة)</option>
               </select>
             </div>
             <div class="field">
               <label for="on-basra-mode">البصرة</label>
               <select id="on-basra-mode">
-                <option value="active_turn" selected>في دورك</option>
+                <option value="active_turn" selected>في دورك فقط</option>
                 <option value="anytime">الكل بسرعة</option>
               </select>
             </div>
           </div>
-          <label class="toggle-row">
-            <span>الحرامي يُبطل المسحراتي</span>
-            <input id="on-thief-cancel" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>دبل الكوز</span>
-            <input id="on-kooz-double" type="checkbox" checked />
-          </label>
-          <label class="toggle-row">
-            <span>حماية ورق مُعلن السكرو</span>
-            <input id="on-protect-skrew" type="checkbox" checked />
-          </label>
+          <div class="settings-toggles">
+            <label class="pill-check"><input id="on-kooz-double" type="checkbox" checked /><span>دبل الكوز</span></label>
+            <label class="pill-check"><input id="on-protect-skrew" type="checkbox" checked /><span>حماية مُعلن السكرو</span></label>
+          </div>
         </details>
         <button id="btn-start-online" class="btn btn-gold btn-full btn-lg">ابدأ اللعب ▶</button>
       </div>
@@ -379,6 +331,12 @@
         </span>
       </div>
       <div class="row-btns">
+        <select id="game-gfx-quality" class="btn btn-ghost btn-sm gfx-select" title="جودة الجرافيك (دقة الكروت ثابتة عالية)">
+          <option value="low">ضعيف</option>
+          <option value="normal">عادي</option>
+          <option value="high" selected>قوي</option>
+          <option value="ultra">خارق</option>
+        </select>
         <button id="btn-pause-game" class="btn btn-maroon btn-sm" title="إيقاف مؤقت (120ث)">⏸ إيقاف (120ث)</button>
         <button id="btn-zoom-in" class="btn btn-ghost btn-icon" title="تكبير">+</button>
         <button id="btn-zoom-out" class="btn btn-ghost btn-icon" title="تصغير">−</button>

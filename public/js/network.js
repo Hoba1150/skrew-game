@@ -616,7 +616,7 @@
           venue: opts.venue || 'ahwa',
           totalRounds: Number(opts.totalRounds) === 3 ? 3 : 5,
           botCount: Math.max(0, Math.min(5, Number(opts.botCount) || 0)),
-          lastRoundMode: opts.lastRoundMode || 'blind_double',
+          lastRoundMode: ['normal', 'double', 'quad', 'blind_double', 'blind_quad'].includes(opts.lastRoundMode) ? opts.lastRoundMode : 'blind_double',
           enableKoozDouble: opts.enableKoozDouble !== false,
           mesaharatyMode: opts.mesaharatyMode === 'hard' ? 'hard' : 'free',
           mesaharatyPlacement: opts.mesaharatyPlacement === 'random' ? 'random' : 'late60',

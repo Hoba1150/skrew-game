@@ -105,6 +105,32 @@
     $('join-code').value = inviteRoom.trim().toUpperCase();
   }
 
+  const GFX_STORAGE_KEY = 'skrew_gfx_quality';
+  let currentGfxQuality = localStorage.getItem(GFX_STORAGE_KEY) || 'high';
+  if (!['low', 'normal', 'high', 'ultra'].includes(currentGfxQuality)) currentGfxQuality = 'high';
+
+  function applyGfxQuality(level, notify = false) {
+    currentGfxQuality = ['low', 'normal', 'high', 'ultra'].includes(level) ? level : 'high';
+    localStorage.setItem(GFX_STORAGE_KEY, currentGfxQuality);
+    if ($('home-gfx-quality')) $('home-gfx-quality').value = currentGfxQuality;
+    if ($('game-gfx-quality')) $('game-gfx-quality').value = currentGfxQuality;
+    if (scene && typeof scene.setQuality === 'function') {
+      scene.setQuality(currentGfxQuality);
+    }
+    if (notify) {
+      const labels = { low: 'ضعيف', normal: 'عادي', high: 'قوي', ultra: 'خارق' };
+      showToast(`🎨 جودة الجرافيك: ${labels[currentGfxQuality]} (دقة الكروت ثابتة عالية)`);
+    }
+  }
+  if ($('home-gfx-quality')) {
+    $('home-gfx-quality').value = currentGfxQuality;
+    $('home-gfx-quality').addEventListener('change', (e) => applyGfxQuality(e.target.value, true));
+  }
+  if ($('game-gfx-quality')) {
+    $('game-gfx-quality').value = currentGfxQuality;
+    $('game-gfx-quality').addEventListener('change', (e) => applyGfxQuality(e.target.value, true));
+  }
+
   function ensureScene3D() {
     if (scene) return;
     scene = new Scene3D($('table-canvas'), {
@@ -123,6 +149,9 @@
         updateOverlayPositions();
       }
     });
+    if (typeof scene.setQuality === 'function') {
+      scene.setQuality(currentGfxQuality);
+    }
   }
 
   function spawnFloatingCallout(x, y, text, isDanger) {
@@ -341,7 +370,21 @@
     $('btn-install-pwa').classList.add('hidden');
   });
 
-  // --- Home & Lobby Handlers ---
+  // --- Home & Lobby Handlers (Unified compact rules settings for Offline & Online) ---
+  function readRulesSettings(prefix) {
+    const thiefOpt = $(`${prefix}-thief-option`)?.value || 'disabled';
+    return {
+      totalRounds: Number($(`${prefix}-rounds`)?.value) || 5,
+      lastRoundMode: $(`${prefix}-last-round`)?.value || 'blind_double',
+      mesaharatyMode: $(`${prefix}-mesaharaty-mode`)?.value || 'free',
+      thiefMode: thiefOpt === 'active' ? 'active' : 'disabled',
+      allowThiefCancelMesaharaty: thiefOpt === 'cancel',
+      basraMode: $(`${prefix}-basra-mode`)?.value || 'active_turn',
+      enableKoozDouble: $(`${prefix}-kooz-double`) ? $(`${prefix}-kooz-double`).checked : true,
+      protectSkrewCaller: $(`${prefix}-protect-skrew`) ? $(`${prefix}-protect-skrew`).checked : true
+    };
+  }
+
   function readOfflineSettings() {
     return {
       playerName: $('off-name').value.trim() || 'أنت',
@@ -350,19 +393,7 @@
       venue: selectedOfflineVenue,
       includeRamadan: $('off-ramadan').checked,
       enableDrinks: $('off-drinks').checked,
-      totalRounds: Number($('off-rounds')?.value) || 5,
-      lastRoundMode: $('off-last-round')?.value || 'blind_double',
-      mesaharatyMode: $('off-mesaharaty-mode')?.value || 'free',
-      mesaharatyPlacement: $('off-mesaharaty-place')?.value || 'late60',
-      thiefMode: $('off-thief-mode')?.value || 'disabled',
-      allowThiefCancelMesaharaty: !!$('off-thief-cancel')?.checked,
-      thiefCancelWindowMs: Number($('off-thief-window')?.value ?? 10000),
-      cannonDuration: $('off-cannon-dur')?.value || 'permanent',
-      tieRule: $('off-tie-rule')?.value || 'friendly',
-      basraMode: $('off-basra-mode')?.value || 'active_turn',
-      turnDurationMs: Number($('off-turn-ms')?.value) || 30000,
-      enableKoozDouble: $('off-kooz-double') ? $('off-kooz-double').checked : true,
-      protectSkrewCaller: $('off-protect-skrew') ? $('off-protect-skrew').checked : true
+      ...readRulesSettings('off')
     };
   }
 
@@ -452,18 +483,10 @@
       venue: $('on-venue').value,
       includeRamadan: $('on-ramadan').checked,
       enableDrinks: $('on-drinks').checked,
-      totalRounds: Number($('on-rounds')?.value) || 5,
-      lastRoundMode: $('on-last-round')?.value || 'blind_double',
-      mesaharatyMode: $('on-mesaharaty-mode')?.value || 'free',
-      thiefMode: $('on-thief-mode')?.value || 'disabled',
-      tieRule: $('on-tie-rule')?.value || 'friendly',
-      basraMode: $('on-basra-mode')?.value || 'active_turn',
-      allowThiefCancelMesaharaty: !!$('on-thief-cancel')?.checked,
-      enableKoozDouble: $('on-kooz-double') ? $('on-kooz-double').checked : true,
-      protectSkrewCaller: $('on-protect-skrew') ? $('on-protect-skrew').checked : true
+      ...readRulesSettings('on')
     });
   }
-  ['on-bots', 'on-venue', 'on-ramadan', 'on-drinks', 'on-rounds', 'on-last-round', 'on-mesaharaty-mode', 'on-thief-mode', 'on-tie-rule', 'on-basra-mode', 'on-thief-cancel', 'on-kooz-double', 'on-protect-skrew'].forEach((id) => {
+  ['on-bots', 'on-venue', 'on-ramadan', 'on-drinks', 'on-rounds', 'on-last-round', 'on-mesaharaty-mode', 'on-thief-option', 'on-basra-mode', 'on-kooz-double', 'on-protect-skrew'].forEach((id) => {
     const el = $(id);
     if (el) el.addEventListener('change', syncHostSettings);
   });
@@ -574,10 +597,20 @@
     $('host-controls').classList.toggle('hidden', !isHost);
     $('guest-wait').classList.toggle('hidden', isHost);
     if (isHost) {
-      $('on-bots').value = String(currentRoom.settings.botCount || 0);
-      $('on-venue').value = currentRoom.settings.venue || 'ahwa';
-      $('on-ramadan').checked = currentRoom.settings.includeRamadan !== false;
-      $('on-drinks').checked = currentRoom.settings.enableDrinks !== false;
+      const s = currentRoom.settings || {};
+      $('on-bots').value = String(s.botCount || 0);
+      $('on-venue').value = s.venue || 'ahwa';
+      $('on-ramadan').checked = s.includeRamadan !== false;
+      $('on-drinks').checked = s.enableDrinks !== false;
+      if ($('on-rounds')) $('on-rounds').value = String(s.totalRounds || 5);
+      if ($('on-last-round')) $('on-last-round').value = s.lastRoundMode || 'blind_double';
+      if ($('on-mesaharaty-mode')) $('on-mesaharaty-mode').value = s.mesaharatyMode || 'free';
+      if ($('on-thief-option')) {
+        $('on-thief-option').value = s.allowThiefCancelMesaharaty ? 'cancel' : (s.thiefMode === 'active' ? 'active' : 'disabled');
+      }
+      if ($('on-basra-mode')) $('on-basra-mode').value = s.basraMode || 'active_turn';
+      if ($('on-kooz-double')) $('on-kooz-double').checked = s.enableKoozDouble !== false;
+      if ($('on-protect-skrew')) $('on-protect-skrew').checked = s.protectSkrewCaller !== false;
     }
 
     // Copy room code on click (mobile friendly)
@@ -781,7 +814,7 @@
     if (st.roundMultiplier > 1) badgeParts.push(`×${st.roundMultiplier}`);
     if (st.isTieBreaker) badgeParts.push('جولة فاصلة');
     if (st.round === 4 && totalRounds === 5) badgeParts.push('بدون إيقاف');
-    if (st.round === totalRounds && st.settings?.lastRoundMode === 'blind_double' && !st.isTieBreaker) badgeParts.push('عمياني دبل');
+    if (st.round === totalRounds && (st.settings?.lastRoundMode === 'blind_double' || st.settings?.lastRoundMode === 'blind_quad') && !st.isTieBreaker) badgeParts.push('عمياني');
     if (st.settings?.mesaharatyMode === 'hard') badgeParts.push('مسحراتي إجباري');
     if (badgeParts.length > 0) {
       rBadge.textContent = badgeParts.join(' • ');
@@ -878,6 +911,7 @@
       deckClickable: isMyTurnInPhase('TURN_START'),
       discardClickable: isMyTurnInPhase('TURN_START') && !!st.topDiscard,
       getCardInteraction(p, c, cIdx, isSelf) {
+        if (!c) return null;
         if (isSelf) {
           if (st.phase === 'MESAHARATY_CHALLENGE') {
             const isThief = !c.hidden && c.key === 'el_haramy';
@@ -1032,7 +1066,7 @@
 
   function getMinimalHint(st, you, pa) {
     if (st.phase === 'MESAHARATY_CHALLENGE') {
-      const hasThief = you.cards.some((c) => !c.hidden && c.key === 'el_haramy');
+      const hasThief = you.cards.some((c) => c && !c.hidden && c.key === 'el_haramy');
       return hasThief
         ? '🕵️ معاك (الحرامي)! اضغط عليه الآن لإلغاء السكرو الإجباري'
         : '🥁 المسحراتي! 10 ثواني للبحث عن (الحرامي) في ورقك';
@@ -1086,7 +1120,7 @@
         actionPickState.ownIndices.push(idx);
       }
       const youP = currentState.players.find((p) => p.id === youId);
-      const need = Math.min(2, youP ? youP.cards.length : 2);
+      const need = Math.min(2, youP ? youP.cards.filter(Boolean).length : 2);
       if (actionPickState.ownIndices.length >= need) {
         client.sendAction({ type: 'ACTION_SELECT', ownIndices: actionPickState.ownIndices.slice(0, need) });
       } else {
@@ -1286,7 +1320,7 @@
 
       const ownSlotsHtml = actionPickState.khoshafOptionIndex !== null
         ? `<div class="choice-grid">
-             ${you.cards.map((_, idx) => `<button class="btn btn-gold btn-sm khoshaf-own" data-idx="${idx}">بدّل بورقتي #${idx + 1}</button>`).join('')}
+             ${you.cards.map((c, idx) => (c ? `<button class="btn btn-gold btn-sm khoshaf-own" data-idx="${idx}">بدّل بورقتي #${idx + 1}</button>` : '')).join('')}
            </div>`
         : '';
 
@@ -1324,7 +1358,7 @@
       const rows = ordered.map((p) => {
         const callerTag = st.skrewCallerId === p.id ? ' 🔥' : '';
         const winRoundTag = p.isRoundWinner ? ' 🏆' : '';
-        const strip = p.cards.map((c) => `<img src="${getCardThumbUrl(c)}" alt="${escapeHtml(c.title)}" />`).join('');
+        const strip = p.cards.filter(Boolean).map((c) => `<img src="${getCardThumbUrl(c)}" alt="${escapeHtml(c.title)}" />`).join('');
         return `<tr>
           <td>${escapeHtml(p.name)}${callerTag}${winRoundTag}</td>
           <td><div class="mini-hand-strip">${strip}</div></td>
@@ -1481,9 +1515,10 @@
     openModal(`
       <h3>📖 قوانين سكرو الكاملة (النسخة الرمضانية — 64 كارت)</h3>
       <div style="font-size:0.84rem; line-height:1.68; color:#eee;">
-        • <strong>5 جولات (أو 3):</strong> الجولة الأخيرة <strong>دبل ×2</strong> (أو عمياني دبل بدون رؤية أول كارتين). لو تعادل المتصدرون تُلعب <strong>جولة فاصلة</strong>.<br/>
-        • <strong>المسحراتي (سكرو إجباري):</strong> عند لعبه ينهي الجولة <strong>فوراً على الكل بدون دور أخير وبدون تدبيل عقوبة</strong> على اللي سحب الكارت أو غيره (إلا معامل الجولة ×2 في جولة الدبل).<br/>
-        • <strong>الحرامي:</strong> معطّل (قيمة 10) في وضع رمضان الافتراضي، ويمكن تفعيله أو تفعيل ميزة <strong>إبطال المسحراتي بالحرامي</strong> من إعدادات القوانين.<br/>
+        • <strong>5 جولات (أو 3):</strong> يمكنك ضبط الجولة الأخيرة: <strong>عادية / عادي ×2 / عادي ×4 / عمياني ×2 / عمياني ×4</strong>. لو تعادل المتصدرون تُلعب <strong>جولة فاصلة</strong>.<br/>
+        • <strong>ثبات أماكن الكروت:</strong> عند عمل بصرة أو إعطاء كارت يبقى مكان باقي الكروت ثابتاً تماماً طوال الجولة بدون إزاحة.<br/>
+        • <strong>المسحراتي (سكرو إجباري):</strong> عند لعبه ينهي الجولة <strong>فوراً على الكل بدون دور أخير وبدون تدبيل عقوبة</strong> على اللي سحب الكارت أو غيره.<br/>
+        • <strong>الحرامي:</strong> مقفل (قيمة 10)، أو يُبطل المسحراتي (خارج سياق الدور)، أو مفعّل للسرقة.<br/>
         • <strong>كعب داير:</strong> تختار بين النظر لكارتين من ورقك أو كارت من كل خصم.<br/>
         • <strong>على كيفك:</strong> ينفّذ أي أكشن نزل في الأرض (ولو مفيش، يعمل بص في ورقتك أو ورقة غيرك).<br/>
         • <strong>السحب من الأرض:</strong> إجباري تبدّله بأحد كروتك (لا يُرمى مباشرة).<br/>
